@@ -35,4 +35,23 @@ menu "SMS Forwarder 硬件引脚配置"
         help
             通常复用板载 BOOT 按键：ESP32-C3 为 GPIO9，ESP32-S3 为 GPIO0。
 
+    config SMS_MODEM2_ENABLE
+        bool "启用第二路 4G 模组 (双卡双 ML307A，使用 UART0)"
+        default y if IDF_TARGET_ESP32C3
+        default n
+        help
+            启用后，第二路 ML307A 模组 (SIM1) 挂载在 UART0 上，控制台需走 USB Serial/JTAG。
+
+    config SMS_MODEM2_UART_TXD
+        int "第二路 4G 模组 UART TXD 引脚 (ESP -> 模组2 RX)"
+        depends on SMS_MODEM2_ENABLE
+        default 6 if IDF_TARGET_ESP32C3
+        default 6
+
+    config SMS_MODEM2_UART_RXD
+        int "第二路 4G 模组 UART RXD 引脚 (ESP <- 模组2 TX)"
+        depends on SMS_MODEM2_ENABLE
+        default 7 if IDF_TARGET_ESP32C3
+        default 7
+
 endmenu

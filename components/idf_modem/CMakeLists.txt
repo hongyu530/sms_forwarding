@@ -1,5 +1,5 @@
 idf_component_register(
-  SRCS "idf_modem.cpp"
+  SRCS "idf_modem.cpp" "idf_modem2.cpp"
   INCLUDE_DIRS "include"
   REQUIRES
     esp_driver_gpio

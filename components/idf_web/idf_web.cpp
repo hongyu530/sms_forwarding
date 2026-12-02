@@ -33,6 +33,7 @@
 #include "idf_lpa.h"
 #include "idf_log.h"
 #include "idf_modem.h"
+#include "idf_modem2.h"
 #include "idf_push.h"
 #include "idf_sms.h"
 #include "idf_util.h"
@@ -387,6 +388,7 @@ static esp_err_t handle_status(httpd_req_t* req)
     const IdfConfigStatusView cfg = idf_config_get_status_view();
     IdfWifiStatus wifi = idf_wifi_get_status();
     IdfModemStatus modem = idf_modem_get_status();
+    IdfModemStatus modem2 = idf_modem2_get_status();
     IdfSmsStatus sms = idf_sms_get_status();
     time_t now = time(nullptr);
     uint64_t uptime = esp_timer_get_time() / 1000000ULL;
@@ -410,6 +412,18 @@ static esp_err_t handle_status(httpd_req_t* req)
     body += "\"simCredentialMatched\":";
     body += modem.simCredentialMatched ? "true," : "false,";
     json_prop(body, "simUnlockMessage", modem.simUnlockMessage); body += ",";
+    body += "\"modem2\":{\"enabled\":";
+    body += idf_modem2_enabled() ? "true" : "false";
+    body += ",\"atReady\":";
+    body += modem2.atReady ? "true" : "false";
+    body += ",\"modemReady\":";
+    body += modem2.modemReady ? "true" : "false";
+    snprintf(buf, sizeof(buf), ",\"ceregStat\":%d,\"csq\":%d,", modem2.ceregStat, modem2.csq);
+    body += buf;
+    json_prop(body, "simState", modem2.simState); body += ",";
+    json_prop(body, "imei", modem2.imei); body += ",";
+    json_prop(body, "operator", modem2.operatorName);
+    body += "},";
     snprintf(buf, sizeof(buf), "\"tz\":%d,", cfg.tzOffsetMin);
     body += buf;
     snprintf(buf, sizeof(buf), "\"nowEpoch\":%ld,", static_cast<long>(now));
@@ -933,8 +947,13 @@ static esp_err_t handle_at(httpd_req_t* req)
     WebModemActionGuard modem_action;
     if (!modem_action.begin(req)) return ESP_OK;
 
+    char slot_raw[16] = {};
+    bool use_sim1 = (httpd_query_key_value(query, "slot", slot_raw, sizeof(slot_raw)) == ESP_OK &&
+                     strcmp(slot_raw, "sim1") == 0);
+
     std::string resp;
-    esp_err_t err = idf_modem_send_at(cmd, 5000, resp);
+    esp_err_t err = use_sim1 ? idf_modem2_send_at(cmd, 5000, resp)
+                             : idf_modem_send_at(cmd, 5000, resp);
     std::string body = "{\"success\":";
     body += (err == ESP_OK ? "true" : "false");
     body += ",";
@@ -1993,9 +2012,14 @@ static esp_err_t handle_send_sms(httpd_req_t* req)
     if (read_body(req, raw, 2048) != ESP_OK) return ESP_OK;
     IdfFormFields fields = parse_urlencoded(raw);
     std::string msg;
-    esp_err_t err = idf_sms_enqueue_outgoing(field_text(fields, "phone"),
-                                             field_text(fields, "content"),
-                                             msg);
+    std::string slot = field_text(fields, "slot");
+    esp_err_t err = (slot == "sim1")
+                        ? idf_sms2_enqueue_outgoing(field_text(fields, "phone"),
+                                                    field_text(fields, "content"),
+                                                    msg)
+                        : idf_sms_enqueue_outgoing(field_text(fields, "phone"),
+                                                   field_text(fields, "content"),
+                                                   msg);
     std::string body = "{\"success\":";
     body += (err == ESP_OK ? "true" : "false");
     body += ",\"queued\":";

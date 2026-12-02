@@ -1,5 +1,5 @@
 idf_component_register(
-  SRCS "idf_sms.cpp"
+  SRCS "idf_sms.cpp" "idf_sms2.cpp"
   INCLUDE_DIRS "include"
   REQUIRES
     esp_timer

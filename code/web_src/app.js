@@ -694,7 +694,9 @@
       if (!content.trim()) { setResult(r, 'result-box result-error', '请输入短信内容'); return; }
       var btn = document.getElementById('smsSendBtn'); btn.disabled = true;
       setResult(r, 'result-box result-loading', '提交中...');
-      var body = 'phone=' + encodeURIComponent(phone) + '&content=' + encodeURIComponent(content);
+      var slotEl = document.getElementById('smsSlot');
+      var slot = slotEl ? slotEl.value : 'sim2';
+      var body = 'phone=' + encodeURIComponent(phone) + '&content=' + encodeURIComponent(content) + '&slot=' + encodeURIComponent(slot);
       csrfFetch('/sendsms', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body })
         .then(jsonOrThrow).then(function(d) {
           btn.disabled = false;
@@ -827,7 +829,9 @@
       atHistPos=-1;atDraft='';
       btn.disabled=true;btn.textContent='...';
       addLog(cmd,'user');inp.value='';
-      csrfFetch('/at?cmd='+encodeURIComponent(cmd), { method: 'POST', cache: 'no-store' }).then(jsonOrThrow).then(function(d){
+      var slotEl=document.getElementById('atSlot');
+      var slot=slotEl?slotEl.value:'sim2';
+      csrfFetch('/at?cmd='+encodeURIComponent(cmd)+'&slot='+encodeURIComponent(slot), { method: 'POST', cache: 'no-store' }).then(jsonOrThrow).then(function(d){
         addLog(d.message,d.success?'resp':'error');
       }).catch(function(e){addLog('网络错误: '+e,'error')}).finally(function(){btn.disabled=false;btn.textContent='发送';});
     }
@@ -1542,6 +1546,20 @@
         ovSet('tCellIp', d.dataEnabled ? (d.cellIp || '获取中') : '— (未启用)');
         ovSet('tPhone', d.phone || '--'); ovSet('tImei', pendingValue(d.imei, d.identityFresh, d)); ovSet('tIccid', pendingValue(d.iccid, d.identityFresh, d));
         ovSet('tImsi', pendingValue(d.imsi, d.identityFresh, d)); ovSet('tApn', apnText(d));
+        var m2Card = document.getElementById('m2Card');
+        var m2Enabled = !!(d.modem2 && d.modem2.enabled);
+        var atSlotEl = document.getElementById('atSlot');
+        if (atSlotEl) atSlotEl.style.display = m2Enabled ? '' : 'none';
+        var smsSlotEl = document.getElementById('smsSlot');
+        if (smsSlotEl && smsSlotEl.parentElement) smsSlotEl.parentElement.style.display = m2Enabled ? '' : 'none';
+        if (m2Card && m2Enabled) {
+          m2Card.style.display = '';
+          ovSet('m2Status', d.modem2.modemReady ? '已注网' : (d.modem2.atReady ? '在线 (reg=' + d.modem2.ceregStat + ')' : '离线'));
+          ovSet('m2Sim', d.modem2.simState || '--');
+          ovSet('m2Op', d.modem2.operator || '--');
+          ovSet('m2Csq', (d.modem2.csq != null && d.modem2.csq !== 99 && d.modem2.csq >= 0) ? (d.modem2.csq + ' (' + (-113 + 2 * d.modem2.csq) + ' dBm)') : '无信号');
+          ovSet('m2Imei', d.modem2.imei || '--');
+        }
         var simLock = document.getElementById('simLockStatus');
         if (simLock) {
           var lockNames = {ready:'SIM 已就绪', pin:'SIM 正在等待 PIN', puk:'SIM 正在等待 PUK', absent:'未检测到 SIM', other:'SIM 处于不支持的锁定状态', unknown:'SIM 状态未知'};

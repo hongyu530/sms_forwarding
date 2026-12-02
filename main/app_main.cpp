@@ -7,6 +7,7 @@
 #include "idf_inbox.h"
 #include "idf_log.h"
 #include "idf_modem.h"
+#include "idf_modem2.h"
 #include "idf_push.h"
 #include "idf_sms.h"
 #include "idf_web.h"
@@ -75,5 +76,7 @@ extern "C" void app_main(void)
     log_start_result("推送后台 worker", idf_push_start());
     log_start_result("HTTP 服务器", idf_web_start());
     log_start_result("模组", idf_modem_start(idf_config_get()));
+    log_start_result("副模组(SIM1)", idf_modem2_start(idf_config_get()));
     log_start_result("短信接收", idf_sms_start());
+    log_start_result("副模组短信接收", idf_sms2_start());
 }

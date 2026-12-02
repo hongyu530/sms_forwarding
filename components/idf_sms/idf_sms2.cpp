@@ -64,11 +64,11 @@ static void record_duplicate_sms2(const std::string& sender, const std::string& 
 static bool is_blacklisted_sender(const std::string& raw_sender)
 {
     IdfConfig cfg = idf_config_get();
-    if (cfg.blacklist.empty() || raw_sender.empty()) return false;
+    if (cfg.numberBlackList.empty() || raw_sender.empty()) return false;
     size_t pos = 0;
-    while (pos < cfg.blacklist.size()) {
-        size_t sep = cfg.blacklist.find_first_of(",;\r\n", pos);
-        std::string item = (sep == std::string::npos) ? cfg.blacklist.substr(pos) : cfg.blacklist.substr(pos, sep - pos);
+    while (pos < cfg.numberBlackList.size()) {
+        size_t sep = cfg.numberBlackList.find_first_of(",;\r\n", pos);
+        std::string item = (sep == std::string::npos) ? cfg.numberBlackList.substr(pos) : cfg.numberBlackList.substr(pos, sep - pos);
         while (!item.empty() && isspace(static_cast<unsigned char>(item.front()))) item.erase(item.begin());
         while (!item.empty() && isspace(static_cast<unsigned char>(item.back()))) item.pop_back();
         if (!item.empty() && raw_sender.find(item) != std::string::npos) {

@@ -112,6 +112,7 @@ struct IdfConfig {
     std::string apn;
     std::string operatorPlmn;
     std::string phoneNumber;
+    std::string sim1Phone;
     IdfSimCredential simCredentials[IDF_MAX_SIM_CREDENTIALS];
 
     IdfPushChannel pushChannels[IDF_MAX_PUSH_CHANNELS];
@@ -156,6 +157,7 @@ esp_err_t idf_config_save_sched_tasks(const IdfSchedTask tasks[IDF_MAX_SCHED_TAS
 esp_err_t idf_config_save_sim(bool data_enabled, bool roaming_enabled, const std::string& apn,
                               const std::string& operator_plmn, const std::string& phone_number,
                               const IdfSimCredential credentials[IDF_MAX_SIM_CREDENTIALS]);
+esp_err_t idf_config_save_sim1_phone(const std::string& sim1_phone);
 esp_err_t idf_config_record_sim_unlock_result(const std::string& iccid, bool puk, bool success);
 std::string idf_config_export_text(bool full_export);
 esp_err_t idf_config_import_text(const std::string& text, int* applied_count);
@@ -176,6 +178,7 @@ struct IdfConfigStatusView {
     int pushEnabledCount = 0;
     std::string adminPhone;
     std::string phoneNumber;
+    std::string sim1Phone;
     std::string apn;
 };
 
@@ -225,6 +228,7 @@ struct IdfConfigWebView {
     bool roamingEnabled = true;
     std::string apn;
     std::string phoneNumber;
+    std::string sim1Phone;
     std::string operatorPlmn;
     std::string kaProfile;
     bool netLedEnabled = true;

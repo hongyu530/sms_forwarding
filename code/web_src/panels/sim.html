@@ -121,6 +121,32 @@
           </div>
         </div>
         </form>
+        <div class="card" id="sim1PhoneCard" style="display:none;margin-top:14px;">
+          <div class="card-header">副模组 (SIM1) 本机号码 / 备注</div>
+          <div class="card-body">
+            <div class="form-group">
+              <label class="form-label" for="sim1PhoneIn">SIM1 本机号码或备注名</label>
+              <input class="form-input" type="text" id="sim1PhoneIn" placeholder="例如 13800138000 或 副号-电信">
+              <p class="form-hint">绝大多数 SIM 卡出厂未写入本机号码，在此填写后会同步显示在概览页与短信转发标签中。</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-block" onclick="saveSim1Phone()">保存 SIM1 号码/备注</button>
+            <div class="result-box" id="sim1PhoneRes"></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:14px;">
+          <div class="card-header">运营商呼叫转移（VoLTE 直接转接手机通话）</div>
+          <div class="card-body">
+            <div class="form-group"><label class="form-label">卡槽</label><select class="form-select" id="cfSlot"><option value="sim2">SIM2 (上方主槽)</option><option value="sim1">SIM1 (下方副槽)</option></select></div>
+            <div class="form-group"><label class="form-label">转移条件</label><select class="form-select" id="cfReason"><option value="0">无条件转移（全部来电直接转）</option><option value="2">无应答转移</option><option value="3">不可及/无信号转移</option></select></div>
+            <div class="form-group"><label class="form-label">转接目标手机号</label><input class="form-input" type="text" id="cfNum" placeholder="例如 13800138000"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" onclick="doCallFwd('set')">开启呼转</button>
+              <button type="button" class="btn btn-danger" onclick="doCallFwd('clear')">关闭呼转</button>
+              <button type="button" class="btn btn-secondary" onclick="doCallFwd('query')">查询状态</button>
+            </div>
+            <div class="result-box" id="cfRes" style="margin-top:8px;"></div>
+          </div>
+        </div>
         </div>
       </div>
     </div>

@@ -9,6 +9,7 @@
           <div class="gauge"><span class="gl">RSRP</span><span class="track"><i class="tk" style="left:20%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gRsrp"></span></span><span class="gv" id="gRsrpV">--</span></div>
           <div class="gauge"><span class="gl">RSRQ</span><span class="track"><i class="tk" style="left:29%"></i><i class="tk" style="left:59%"></i><span class="fill" id="gRsrq"></span></span><span class="gv" id="gRsrqV">--</span></div>
           <div class="gauge"><span class="gl">SINR</span><span class="track"><i class="tk" style="left:33%"></i><i class="tk" style="left:60%"></i><span class="fill" id="gSinr"></span></span><span class="gv" id="gSinrV">--</span></div>
+          <div class="gauge" id="gSim1Row" style="display:none"><span class="gl">SIM1</span><span class="track"><i class="tk" style="left:26%"></i><i class="tk" style="left:45%"></i><span class="fill" id="gSim1Csq"></span></span><span class="gv" id="gSim1CsqV">--</span></div>
           <div class="gauge"><span class="gl">WiFi</span><span class="track"><i class="tk" style="left:30%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gWifi"></span></span><span class="gv" id="gWifiV">--</span></div>
         </div>
       </div>
@@ -48,7 +49,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-header">SIM 卡信息</div>
+          <div class="card-header">SIM2 卡信息 (上方主槽)</div>
           <div class="card-body">
             <table class="info-table">
               <tr><td>运营商</td><td id="tOp">--</td></tr>
@@ -63,9 +64,10 @@
           </div>
         </div>
         <div class="card" id="m2Card" style="display:none;margin-top:14px;">
-          <div class="card-header">副模组 (SIM1 · UART0)</div>
+          <div class="card-header">SIM1 卡信息 (下方副槽 · UART0)</div>
           <div class="card-body">
             <table class="info-table">
+              <tr><td>本机号码/备注</td><td id="m2Phone">--</td></tr>
               <tr><td>模组状态</td><td id="m2Status">--</td></tr>
               <tr><td>SIM 状态</td><td id="m2Sim">--</td></tr>
               <tr><td>运营商</td><td id="m2Op">--</td></tr>

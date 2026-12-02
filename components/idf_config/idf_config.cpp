@@ -277,6 +277,7 @@ static void normalize_config(IdfConfig& c)
     limit_utf8_bytes(c.apn, 96);
     limit_utf8_bytes(c.operatorPlmn, 16);
     limit_utf8_bytes(c.phoneNumber, 64);
+    limit_utf8_bytes(c.sim1Phone, 64);
 
     sanitize_sim_credentials(c);
 
@@ -608,6 +609,7 @@ esp_err_t idf_config_load(void)
         next.apn = read_str(nvs, "apn", "", 96);
         next.operatorPlmn = read_str(nvs, "opPlmn", "", 16);
         next.phoneNumber = read_str(nvs, "phoneNum", "", 64);
+        next.sim1Phone = read_str(nvs, "sim1Phone", "", 64);
         for (int i = 0; i < IDF_MAX_SIM_CREDENTIALS; ++i) {
             char key[20];
             IdfSimCredential& item = next.simCredentials[i];
@@ -757,6 +759,7 @@ std::string idf_config_export_text(bool full_export)
     append_kv(out, "apn", c.apn);
     append_kv(out, "operatorPlmn", c.operatorPlmn);
     append_kv(out, "phoneNumber", c.phoneNumber);
+    append_kv(out, "sim1Phone", c.sim1Phone);
     for (int i = 0; i < IDF_MAX_SIM_CREDENTIALS; ++i) {
         char key[20];
         const IdfSimCredential& item = c.simCredentials[i];
@@ -892,6 +895,7 @@ static bool apply_import_key(IdfConfig& c, const std::string& key, const std::st
     if (key == "apn") { c.apn = value; return true; }
     if (key == "operatorPlmn") { c.operatorPlmn = value; return true; }
     if (key == "phoneNumber") { c.phoneNumber = value; return true; }
+    if (key == "sim1Phone") { c.sim1Phone = value; return true; }
     if (key.rfind("sim", 0) == 0 && key.size() > 4 && isdigit(static_cast<unsigned char>(key[3]))) {
         int idx = key[3] - '0';
         if (idx < 0 || idx >= IDF_MAX_SIM_CREDENTIALS) return false;
@@ -1113,6 +1117,28 @@ esp_err_t idf_config_set_call_notify_enabled(bool enabled)
     return save_single_bool_key("callNotify", &IdfConfig::callNotifyEnabled, enabled, "来电通知");
 }
 
+esp_err_t idf_config_save_sim1_phone(const std::string& sim1_phone)
+{
+    ensure_mutex();
+    std::string next = sim1_phone;
+    trim_inplace(next);
+    limit_utf8_bytes(next, 64);
+
+    nvs_handle_t nvs = 0;
+    esp_err_t err = nvs_open("sms_config", NVS_READWRITE, &nvs);
+    if (err != ESP_OK) return err;
+    err = write_str(nvs, "sim1Phone", next);
+    if (err == ESP_OK) err = nvs_commit(nvs);
+    nvs_close(nvs);
+    if (err != ESP_OK) return err;
+
+    if (xSemaphoreTake(s_config_mutex, portMAX_DELAY) == pdTRUE) {
+        s_config.sim1Phone = next;
+        xSemaphoreGive(s_config_mutex);
+    }
+    return ESP_OK;
+}
+
 // 历史 WiFi 全槽位落盘：槽位 0 写旧键(OTA 回滚兼容)，其余写 wifiNSsid/wifiNPass
 static esp_err_t write_wifi_networks(nvs_handle_t nvs, const IdfWifiNetwork nets[IDF_MAX_WIFI_NETWORKS])
 {
@@ -1235,6 +1261,7 @@ static esp_err_t save_config_to_nvs(const IdfConfig& c)
     if (err == ESP_OK) err = write_str(nvs, "apn", c.apn);
     if (err == ESP_OK) err = write_str(nvs, "opPlmn", c.operatorPlmn);
     if (err == ESP_OK) err = write_str(nvs, "phoneNum", c.phoneNumber);
+    if (err == ESP_OK) err = write_str(nvs, "sim1Phone", c.sim1Phone);
     if (err == ESP_OK) err = write_sim_credentials(nvs, c.simCredentials);
     if (err == ESP_OK) err = write_push_channels(nvs, c.pushChannels);
     if (err == ESP_OK) err = write_sched_tasks(nvs, c.schedTasks);
@@ -1926,6 +1953,7 @@ IdfConfigStatusView idf_config_get_status_view(void)
     view.pushEnabled = s_config.pushEnabled;
     view.adminPhone = s_config.adminPhone;
     view.phoneNumber = s_config.phoneNumber;
+    view.sim1Phone = s_config.sim1Phone;
     view.apn = s_config.apn;
     // 一次持锁取齐 /status 所需派生值：既省两次锁往返，也保证同一快照内自洽
     view.emailConfigured = email_configured_locked();
@@ -1965,6 +1993,7 @@ IdfConfigWebView idf_config_get_web_view(void)
     view.roamingEnabled = s_config.roamingEnabled;
     view.apn = s_config.apn;
     view.phoneNumber = s_config.phoneNumber;
+    view.sim1Phone = s_config.sim1Phone;
     view.operatorPlmn = s_config.operatorPlmn;
     view.kaProfile = s_config.kaProfile;
     view.netLedEnabled = s_config.netLedEnabled;

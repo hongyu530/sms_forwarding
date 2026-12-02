@@ -120,7 +120,9 @@ static bool handle_pdu_line(const std::string& pdu_hex)
         return true;
     }
 
-    std::string tagged_sender = "[SIM1] " + raw_sender;
+    IdfConfig cfg = idf_config_get();
+    std::string sim1_tag = cfg.sim1Phone.empty() ? "[SIM1] " : ("[SIM1·" + cfg.sim1Phone + "] ");
+    std::string tagged_sender = sim1_tag + raw_sender;
     if (is_blacklisted_sender(raw_sender)) {
         uint32_t id = idf_inbox_add(tagged_sender.c_str(), text.c_str(), ts.c_str());
         if (id > 0) idf_inbox_set_status(id, IDF_INBOX_DROPPED);

@@ -422,7 +422,8 @@ static esp_err_t handle_status(httpd_req_t* req)
     body += buf;
     json_prop(body, "simState", modem2.simState); body += ",";
     json_prop(body, "imei", modem2.imei); body += ",";
-    json_prop(body, "operator", modem2.operatorName);
+    json_prop(body, "operator", modem2.operatorName); body += ",";
+    json_prop(body, "phone", cfg.sim1Phone);
     body += "},";
     snprintf(buf, sizeof(buf), "\"tz\":%d,", cfg.tzOffsetMin);
     body += buf;
@@ -2026,6 +2027,77 @@ static esp_err_t handle_send_sms(httpd_req_t* req)
     body += (err == ESP_OK ? "true" : "false");
     body += ",";
     json_prop(body, "message", msg);
+    body += "}";
+    set_json_no_cache(req);
+    return httpd_resp_send(req, body.c_str(), body.size());
+}
+
+static esp_err_t handle_sim1_phone(httpd_req_t* req)
+{
+    if (!check_auth(req)) return ESP_OK;
+    if (!check_csrf(req)) return ESP_OK;
+    std::string raw;
+    if (read_body(req, raw, 512) != ESP_OK) return ESP_OK;
+    IdfFormFields fields = parse_urlencoded(raw);
+    esp_err_t err = idf_config_save_sim1_phone(field_text(fields, "sim1Phone"));
+    std::string body = "{\"success\":";
+    body += (err == ESP_OK ? "true" : "false");
+    body += ",";
+    json_prop(body, "message", err == ESP_OK ? std::string("SIM1 备注/号码已保存") : std::string(esp_err_to_name(err)));
+    body += "}";
+    set_json_no_cache(req);
+    return httpd_resp_send(req, body.c_str(), body.size());
+}
+
+static esp_err_t handle_callfwd(httpd_req_t* req)
+{
+    if (!check_auth(req)) return ESP_OK;
+    if (!check_csrf(req)) return ESP_OK;
+    std::string raw;
+    if (read_body(req, raw, 512) != ESP_OK) return ESP_OK;
+    IdfFormFields fields = parse_urlencoded(raw);
+    std::string slot = field_text(fields, "slot");
+    std::string action = field_text(fields, "action");
+    std::string number = field_text(fields, "number");
+    int reason = atoi(field_text(fields, "reason").c_str());
+    if (reason != 0 && reason != 1 && reason != 2 && reason != 3) reason = 0;
+
+    std::string resp;
+    esp_err_t err = ESP_FAIL;
+    if (slot == "sim1") {
+        if (action == "query") err = idf_modem2_query_call_forward(reason, resp);
+        else if (action == "set") err = idf_modem2_set_call_forward(reason, true, number, resp);
+        else err = idf_modem2_set_call_forward(reason, false, "", resp);
+    } else {
+        WebModemActionGuard modem_action;
+        if (!modem_action.begin(req)) return ESP_OK;
+        char cmd[64];
+        if (action == "query") {
+            snprintf(cmd, sizeof(cmd), "AT+CCFC=%d,2", reason);
+            err = idf_modem_send_at(cmd, 8000, resp);
+        } else if (action == "set") {
+            bool valid = !number.empty() && number.size() <= 24;
+            for (size_t i = 0; valid && i < number.size(); ++i) {
+                if (number[i] == '+' && i == 0) continue;
+                if (!isdigit(static_cast<unsigned char>(number[i]))) valid = false;
+            }
+            if (!valid) {
+                resp = "号码格式无效";
+                err = ESP_ERR_INVALID_ARG;
+            } else {
+                snprintf(cmd, sizeof(cmd), "AT+CCFC=%d,3,\"%s\"", reason, number.c_str());
+                err = idf_modem_send_at(cmd, 8000, resp);
+            }
+        } else {
+            snprintf(cmd, sizeof(cmd), "AT+CCFC=%d,4", reason);
+            err = idf_modem_send_at(cmd, 8000, resp);
+        }
+    }
+
+    std::string body = "{\"success\":";
+    body += (err == ESP_OK ? "true" : "false");
+    body += ",";
+    json_prop(body, "message", resp.empty() ? std::string(esp_err_to_name(err)) : resp);
     body += "}";
     set_json_no_cache(req);
     return httpd_resp_send(req, body.c_str(), body.size());
@@ -4083,6 +4155,8 @@ esp_err_t idf_web_start(void)
     IDF_WEB_TRY_REGISTER("/flight", register_handler(s_server, "/flight", HTTP_ANY, handle_flight));
     IDF_WEB_TRY_REGISTER("/modem", register_handler(s_server, "/modem", HTTP_ANY, handle_modem_control));
     IDF_WEB_TRY_REGISTER("/sendsms", register_handler(s_server, "/sendsms", HTTP_POST, handle_send_sms));
+    IDF_WEB_TRY_REGISTER("/sim1phone", register_handler(s_server, "/sim1phone", HTTP_POST, handle_sim1_phone));
+    IDF_WEB_TRY_REGISTER("/callfwd", register_handler(s_server, "/callfwd", HTTP_POST, handle_callfwd));
     IDF_WEB_TRY_REGISTER("/resend", register_handler(s_server, "/resend", HTTP_POST, handle_resend_message));
     IDF_WEB_TRY_REGISTER("/delete", register_handler(s_server, "/delete", HTTP_POST, handle_delete_message));
     IDF_WEB_TRY_REGISTER("/factory", register_handler(s_server, "/factory", HTTP_POST, handle_factory_reset));

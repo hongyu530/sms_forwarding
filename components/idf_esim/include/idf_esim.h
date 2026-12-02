@@ -17,6 +17,11 @@ struct IdfEsimProfile {
 
 // 注册模组"卡身份变化"钩子：SIM 热插拔/换卡后失效 EID 缓存。app_main 启动时调用一次
 void idf_esim_init(void);
+// eSIM 卡槽偏好：0=自动检测(先 SIM2 后 SIM1)，1=SIM1(副槽)，2=SIM2(主槽)
+void idf_esim_set_slot_pref(int slot);
+int idf_esim_get_slot_pref(void);
+// 当前实际识别/使用的卡槽：1=SIM1(副槽)，2=SIM2(主槽)
+int idf_esim_get_active_slot(void);
 esp_err_t idf_esim_get_eid(std::string& eid, std::string& message);
 esp_err_t idf_esim_list_profiles(std::vector<IdfEsimProfile>& profiles,
                                  std::string& eid,

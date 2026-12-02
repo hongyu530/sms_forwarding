@@ -1119,12 +1119,13 @@ esp_err_t idf_config_set_call_notify_enabled(bool enabled)
 
 esp_err_t idf_config_save_sim1_phone(const std::string& sim1_phone)
 {
-    ensure_mutex();
+    esp_err_t err = ensure_config_mutex();
+    if (err != ESP_OK) return err;
     std::string next = idf_util_trim_copy(sim1_phone);
     limit_utf8_bytes(next, 64);
 
     nvs_handle_t nvs = 0;
-    esp_err_t err = nvs_open("sms_config", NVS_READWRITE, &nvs);
+    err = nvs_open("sms_config", NVS_READWRITE, &nvs);
     if (err != ESP_OK) return err;
     err = write_str(nvs, "sim1Phone", next);
     if (err == ESP_OK) err = nvs_commit(nvs);

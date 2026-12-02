@@ -1120,8 +1120,7 @@ esp_err_t idf_config_set_call_notify_enabled(bool enabled)
 esp_err_t idf_config_save_sim1_phone(const std::string& sim1_phone)
 {
     ensure_mutex();
-    std::string next = sim1_phone;
-    trim_inplace(next);
+    std::string next = idf_util_trim_copy(sim1_phone);
     limit_utf8_bytes(next, 64);
 
     nvs_handle_t nvs = 0;

@@ -1065,7 +1065,7 @@
         fill('kaSlot', d.slot == 1 ? '1' : '2');
         fill('kaTarget', d.target || '');
         fill('kaContent', d.content || '');
-        if (fillForm && untouched('kaProfile') && untouched('kaProfileSel') && untouched('kaProfileCustom')) profInit('kaProfile', d.profile || '');
+        if (fillForm && untouched('kaProfile') && untouched('kaProfileSel') && untouched('kaProfileCustom')) profInit('kaProfile', d.profile || '', d.slot == 1 ? 'sim1' : 'sim2');
         var kaUrl = d.url || '';
         fill('kaUrl', kaUrl);
         fill('pingUrl', kaUrl);
@@ -1133,8 +1133,7 @@
       }).catch(function(e){ showToast('请求失败: ' + e, 'err'); });
     }
 
-    // ---- eSIM Profile 下拉选项（来自 /esim 状态缓存，不触发读卡） ----
-    var esimOptions = null;
+    // ---- eSIM Profile 下拉选项（按卡槽从 /esim 状态缓存加载） ----
     function profileOptionsFromProfiles(profiles) {
       return (Array.isArray(profiles) ? profiles : []).map(function(p) {
         var id = p.iccid || p.isdpAid || '';
@@ -1143,18 +1142,32 @@
         return {v: id, t: label};
       }).filter(function(o){ return o.v; });
     }
-    var esimOptionsReq = null;  // 在途请求去重：面板初始化会同时发起 7 次调用
-    function loadEsimOptions(cb) {
-      if (esimOptions) { cb(esimOptions); return; }
-      if (!esimOptionsReq) {
-        esimOptionsReq = fetch('/esim?action=status&_=' + Date.now(), {cache:'no-store'})
+    var esimOptionsBySlot = {};
+    var esimOptionsReqBySlot = {};
+    function loadEsimOptions(slot, cb) {
+      var s = (slot === 'sim1' || slot === 1 || slot === '1') ? 'sim1' : 'sim2';
+      if (esimOptionsBySlot[s]) { cb(esimOptionsBySlot[s]); return; }
+      if (!esimOptionsReqBySlot[s]) {
+        esimOptionsReqBySlot[s] = fetch('/esim?action=status&slot=' + s + '&_=' + Date.now(), {cache:'no-store'})
           .then(jsonOrThrow).then(function(d) {
-            esimOptions = profileOptionsFromProfiles(d.profiles);
-            return esimOptions;
+            esimOptionsBySlot[s] = profileOptionsFromProfiles(d.profiles);
+            return esimOptionsBySlot[s];
           }).catch(function(){ return []; })
-          .then(function(opts){ esimOptionsReq = null; return opts; });
+          .then(function(opts){ esimOptionsReqBySlot[s] = null; return opts; });
       }
-      esimOptionsReq.then(cb);
+      esimOptionsReqBySlot[s].then(cb);
+    }
+    function kaSlotChanged() {
+      var slotEl = document.getElementById('kaSlot');
+      var slot = (slotEl && slotEl.value === '1') ? 'sim1' : 'sim2';
+      var cur = document.getElementById('kaProfile');
+      profInit('kaProfile', cur ? cur.value : '', slot);
+    }
+    function stSlotChanged(i) {
+      var slotEl = document.getElementById('st' + i + 'Slot');
+      var slot = (slotEl && slotEl.value === '1') ? 'sim1' : 'sim2';
+      var cur = document.getElementById('st' + i + 'Prof');
+      profInit('st' + i + 'Prof', cur ? cur.value : '', slot);
     }
     // 三件套约定：hiddenId(实际提交) / hiddenId+'Sel'(下拉) / hiddenId+'Custom'(手动输入)
     function profSelChange(hiddenId) {
@@ -1166,7 +1179,7 @@
       if (custom) custom.style.display = isCustom ? '' : 'none';
       hidden.value = isCustom ? (custom ? custom.value.trim() : '') : sel.value;
     }
-    function profInit(hiddenId, value) {
+    function profInit(hiddenId, value, slot) {
       var sel = document.getElementById(hiddenId + 'Sel');
       var custom = document.getElementById(hiddenId + 'Custom');
       var hidden = document.getElementById(hiddenId);
@@ -1174,7 +1187,7 @@
       hidden.value = value || '';
       var beforeSel = sel.value, beforeCustom = custom ? custom.value : '', beforeHidden = hidden.value;
       var selEdit = sel._editVersion || 0, customEdit = custom ? custom._editVersion || 0 : 0;
-      loadEsimOptions(function(options) {
+      loadEsimOptions(slot || 'sim2', function(options) {
         // 下拉选项请求晚返回时，不覆盖用户已选择的卡或手动输入。
         if (document.getElementById(hiddenId) !== hidden || hidden.value !== beforeHidden ||
             sel.value !== beforeSel || selEdit !== (sel._editVersion || 0) ||
@@ -1213,8 +1226,8 @@
           '</div>' +
           '<div class="form-row">' +
             '<div class="form-group"><label>动作</label><select name="st' + i + 'Act" id="st' + i + 'Act" onchange="stSyncAction(' + i + ')"><option value="0">推送自定义提醒</option><option value="1">蜂窝 HTTP 下载(ping · 仅SIM2)</option><option value="2">发送短信</option><option value="3">USSD 查询</option></select></div>' +
-            '<div class="form-group"><label>执行卡槽</label><select name="st' + i + 'Slot" id="st' + i + 'Slot"><option value="2">SIM2 (副号 · 上方卡槽)</option><option value="1">SIM1 (主号 · 下方卡槽)</option></select></div>' +
-            '<div class="form-group"><label>目标 eSIM Profile (仅SIM2)</label><input type="hidden" name="st' + i + 'Prof" id="st' + i + 'Prof"><select id="st' + i + 'ProfSel" onchange="profSelChange(&quot;st' + i + 'Prof&quot;)"></select><input type="text" id="st' + i + 'ProfCustom" maxlength="64" placeholder="手动输入 ICCID/别名" style="display:none;margin-top:8px;" oninput="profSelChange(&quot;st' + i + 'Prof&quot;)"></div>' +
+            '<div class="form-group"><label>执行卡槽</label><select name="st' + i + 'Slot" id="st' + i + 'Slot" onchange="stSlotChanged(' + i + ')"><option value="2">SIM2 (副号 · 上方卡槽)</option><option value="1">SIM1 (主号 · 下方卡槽)</option></select></div>' +
+            '<div class="form-group"><label>目标 eSIM Profile</label><input type="hidden" name="st' + i + 'Prof" id="st' + i + 'Prof"><select id="st' + i + 'ProfSel" onchange="profSelChange(&quot;st' + i + 'Prof&quot;)"></select><input type="text" id="st' + i + 'ProfCustom" maxlength="64" placeholder="手动输入 ICCID/别名" style="display:none;margin-top:8px;" oninput="profSelChange(&quot;st' + i + 'Prof&quot;)"></div>' +
           '</div>' +
           '<div class="form-group"><label>目标（URL / 号码 / USSD 码；HTTP 留空用保号 URL）</label><input type="text" name="st' + i + 'Tgt" id="st' + i + 'Tgt" maxlength="128"></div>' +
           '<div class="form-group"><label>内容（推送 / 短信正文）</label><input type="text" name="st' + i + 'Pay" id="st' + i + 'Pay" maxlength="128" placeholder="如：记得给副卡充值"></div>' +
@@ -1333,7 +1346,7 @@
             stSetVal('st' + i + 'Timeout', t.replyTimeoutSec == null ? 300 : t.replyTimeoutSec);
             stSyncAction(i);
             stSetVal('st' + i + 'Tgt', t.target); stSetVal('st' + i + 'Pay', t.payload);
-            profInit('st' + i + 'Prof', t.profile || '');
+            profInit('st' + i + 'Prof', t.profile || '', t.slot == 1 ? 'sim1' : 'sim2');
             stShow(i, stCardUsed(t));
             stSyncHead(i);
           }

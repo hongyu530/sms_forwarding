@@ -14,7 +14,7 @@
               <div class="form-row">
                 <div class="form-group"><label>周期（天）</label><input type="number" id="kaIntervalDays" name="kaIntervalDays" min="1" max="3650" value="175"></div>
                 <div class="form-group"><label>执行卡槽</label>
-                  <select id="kaSlot" name="kaSlot">
+                  <select id="kaSlot" name="kaSlot" onchange="kaSlotChanged()">
                     <option value="2">SIM2 (副号 · 上方卡槽)</option>
                     <option value="1">SIM1 (主号 · 下方卡槽)</option>
                   </select>
@@ -28,7 +28,7 @@
                 </div>
               </div>
               <div class="form-row">
-                <div class="form-group"><label>目标 eSIM 卡（仅 SIM2 可选）</label>
+                <div class="form-group"><label>目标 eSIM 卡（按所选卡槽自动匹配）</label>
                   <select id="kaProfileSel" onchange="profSelChange('kaProfile')"></select>
                   <input type="text" id="kaProfileCustom" maxlength="64" placeholder="手动输入 ICCID 或别名" style="display:none;margin-top:8px;" oninput="profSelChange('kaProfile')">
                 </div>

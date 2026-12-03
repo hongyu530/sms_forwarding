@@ -2884,29 +2884,32 @@ static void keepalive_set_job_message(const std::string& message)
     }
 }
 
-static bool wait_registered_for(uint32_t timeout_ms)
+static bool wait_registered_for(uint8_t slot, uint32_t timeout_ms)
 {
     // 只看模组任务维护的注册状态，不自己发 CEREG：切卡后模组正在软重启，抢 AT 通道
     // 只会拖慢重启；且重启请求受理时 modemReady 已同步清零，不会把旧 Profile 的
     // 注册状态误判成切换完成(issue #17)
     uint64_t deadline = esp_timer_get_time() + static_cast<uint64_t>(timeout_ms) * 1000ULL;
     while (esp_timer_get_time() < deadline) {
-        if (idf_modem_get_status().modemReady) return true;
+        bool ready = (slot == 1) ? idf_modem2_get_status().modemReady
+                                 : idf_modem_get_status().modemReady;
+        if (ready) return true;
         vTaskDelay(pdMS_TO_TICKS(3000));
     }
     return false;
 }
 
-static bool wait_registered_after_esim_switch(std::string& message)
+static bool wait_registered_after_esim_switch(uint8_t slot, std::string& message)
 {
     // 切卡成功时 idf_esim 已请求模组软重启，这里等待重启后在新 Profile 上重新注册
-    if (wait_registered_for(90000)) {
+    if (wait_registered_for(slot, 90000)) {
         message = "eSIM 切换后网络已注册";
         return true;
     }
     // 超时兜底：再重启一次模组重新附着
-    idf_logf("eSIM 切换后 90s 未注册，重启模组重新附着");
-    if (idf_modem_request_reset(false) == ESP_OK && wait_registered_for(90000)) {
+    idf_logf("eSIM 切换后 90s 未注册(SIM%u)，重启模组重新附着", static_cast<unsigned>(slot));
+    esp_err_t rst_err = (slot == 1) ? idf_modem2_reset_uicc() : idf_modem_request_reset(false);
+    if (rst_err == ESP_OK && wait_registered_for(slot, 90000)) {
         message = "eSIM 切换后经模组重启已注册";
         return true;
     }
@@ -2917,18 +2920,22 @@ static bool wait_registered_after_esim_switch(std::string& message)
 // 切卡记录：任务前切到目标 Profile，任务后按需切回原 Profile
 struct EsimJobSwitch {
     bool switched = false;
+    uint8_t slot = 2;
     std::string original;  // 执行前启用的 Profile ICCID（空=未知，无法切回）
 };
 
 // profile 非空时切换到目标 Profile 并等待网络注册；用同一份列表同时确定
 // "当前启用的卡"与"目标卡"，避免两次读卡。目标已启用则不动作。
-static bool esim_prepare_profile(const std::string& profile,
+static bool esim_prepare_profile(uint8_t slot,
+                                 const std::string& profile,
                                  EsimJobSwitch& sw,
                                  std::string& message)
 {
     sw = EsimJobSwitch();
+    sw.slot = (slot == 1 ? 1 : 2);
     if (profile.empty()) return true;
 
+    idf_esim_set_slot_pref(sw.slot);
     std::vector<IdfEsimProfile> profiles;
     std::string eid;
     std::string list_msg;
@@ -2967,7 +2974,7 @@ static bool esim_prepare_profile(const std::string& profile,
     }
     sw.switched = true;
     std::string wait_msg;
-    if (!wait_registered_after_esim_switch(wait_msg)) {
+    if (!wait_registered_after_esim_switch(sw.slot, wait_msg)) {
         message = wait_msg;
         return false;  // sw.switched 保持 true，调用方仍应尝试切回
     }
@@ -2983,15 +2990,16 @@ static void esim_restore_profile(const EsimJobSwitch& sw, std::string& message)
         message = "原 Profile 未知，保持在目标 Profile";
         return;
     }
+    idf_esim_set_slot_pref(sw.slot);
     std::string masked = idf_esim_mask_profile_id(sw.original);
-    idf_logf("任务完成，切回原 eSIM: %s", masked.c_str());
+    idf_logf("任务完成，切回原 eSIM(SIM%u): %s", static_cast<unsigned>(sw.slot), masked.c_str());
     std::string msg;
     if (idf_esim_enable_profile(sw.original, msg) != ESP_OK) {
         message = "切回原 Profile 失败: " + msg;
         return;
     }
     std::string wait_msg;
-    wait_registered_after_esim_switch(wait_msg);
+    wait_registered_after_esim_switch(sw.slot, wait_msg);
     message = "已切回原 Profile " + masked + "；" + wait_msg;
 }
 
@@ -2999,7 +3007,7 @@ static bool keepalive_prepare_esim(const IdfKeepaliveRunView& cfg, EsimJobSwitch
 {
     if (cfg.kaProfile.empty()) return true;
     keepalive_set_job_message("保号动作执行中，正在切换 eSIM: " + idf_esim_mask_profile_id(cfg.kaProfile));
-    return esim_prepare_profile(cfg.kaProfile, sw, message);
+    return esim_prepare_profile(cfg.kaSlot, cfg.kaProfile, sw, message);
 }
 
 static void keepalive_task(void* arg_raw)
@@ -3021,7 +3029,7 @@ static void keepalive_task(void* arg_raw)
     std::string profile_note = keepalive_profile_note(cfg);
     if (!profile_note.empty()) idf_logf("保号任务%s", profile_note.c_str());
     EsimJobSwitch esim_switch;
-    bool esim_ready = (cfg.kaSlot == 1) ? true : keepalive_prepare_esim(cfg, esim_switch, message);
+    bool esim_ready = keepalive_prepare_esim(cfg, esim_switch, message);
     if (!esim_ready) {
         ok = false;
     } else if (cfg.kaAction == 2) {
@@ -3341,10 +3349,10 @@ static void sched_task_worker(void* arg_raw)
     bool ok = false;
     EsimJobSwitch sw;
     bool prep_ok = true;
-    if (t.simSlot != 1 && !t.profile.empty()) {
+    if (!t.profile.empty()) {
         sched_set_job_message(label + ": 正在切换 eSIM Profile");
         std::string prep_msg;
-        prep_ok = esim_prepare_profile(t.profile, sw, prep_msg);
+        prep_ok = esim_prepare_profile(t.simSlot, t.profile, sw, prep_msg);
         if (!prep_msg.empty()) message = prep_msg;
     }
     if (prep_ok) {

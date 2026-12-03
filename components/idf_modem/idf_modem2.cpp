@@ -858,6 +858,54 @@ esp_err_t idf_modem2_send_at(const std::string& cmd, uint32_t timeout_ms, std::s
     return err;
 }
 
+esp_err_t idf_modem2_send_at_until(const std::string& cmd, const char* expected_prefix, uint32_t timeout_ms, std::string& response)
+{
+    response.clear();
+    if (!s_m2_started || !s_m2_at_mutex) return ESP_ERR_INVALID_STATE;
+    if (!expected_prefix || !*expected_prefix) return idf_modem2_send_at(cmd, timeout_ms, response);
+    if (xSemaphoreTake(s_m2_at_mutex, pdMS_TO_TICKS(timeout_ms + 1000)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    m2_drain_uart_urc();
+    std::string wire = cmd + "\r";
+    uart_write_bytes(MODEM2_UART, wire.data(), wire.size());
+
+    int64_t deadline = esp_timer_get_time() + static_cast<int64_t>(timeout_ms) * 1000LL;
+    uint8_t buf[128];
+    std::string line;
+    esp_err_t res = ESP_ERR_TIMEOUT;
+    while (esp_timer_get_time() < deadline) {
+        int n = uart_read_bytes(MODEM2_UART, buf, sizeof(buf), pdMS_TO_TICKS(50));
+        if (n <= 0) continue;
+        for (int i = 0; i < n; ++i) {
+            char c = static_cast<char>(buf[i]);
+            if (c == '\n') {
+                while (!line.empty() && line.back() == '\r') line.pop_back();
+                if (!m2_try_route_urc_line(line)) {
+                    if (response.size() + line.size() + 2 <= MODEM2_RESP_MAX) {
+                        response += line;
+                        response += "\r\n";
+                    }
+                    if (line.rfind(expected_prefix, 0) == 0) {
+                        res = ESP_OK;
+                        break;
+                    }
+                    if (line == "ERROR" || line.rfind("+CME ERROR:", 0) == 0 || line.rfind("+CMS ERROR:", 0) == 0) {
+                        res = ESP_FAIL;
+                        break;
+                    }
+                }
+                line.clear();
+            } else if (c != '\r') {
+                if (line.size() < 1024) line += c;
+            }
+        }
+        if (res != ESP_ERR_TIMEOUT) break;
+    }
+    xSemaphoreGive(s_m2_at_mutex);
+    return res;
+}
+
 esp_err_t idf_modem2_send_pdu(const std::string& cmgs_cmd, const char* pdu, uint32_t timeout_ms, std::string& response)
 {
     response.clear();
@@ -1063,6 +1111,7 @@ bool idf_modem2_enabled(void) { return false; }
 esp_err_t idf_modem2_start(const IdfConfig&) { return ESP_OK; }
 IdfModemStatus idf_modem2_get_status(void) { return IdfModemStatus{}; }
 esp_err_t idf_modem2_send_at(const std::string&, uint32_t, std::string& response) { response = "disabled"; return ESP_ERR_NOT_SUPPORTED; }
+esp_err_t idf_modem2_send_at_until(const std::string&, const char*, uint32_t, std::string& response) { response = "disabled"; return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t idf_modem2_send_pdu(const std::string&, const char*, uint32_t, std::string& response) { response = "disabled"; return ESP_ERR_NOT_SUPPORTED; }
 bool idf_modem2_take_urc(std::string& out) { out.clear(); return false; }
 bool idf_modem2_wait_event(uint32_t timeout_ms) { vTaskDelay(pdMS_TO_TICKS(timeout_ms)); return false; }

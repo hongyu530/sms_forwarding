@@ -13,22 +13,31 @@
               <input type="hidden" name="kaProfile" id="kaProfile">
               <div class="form-row">
                 <div class="form-group"><label>周期（天）</label><input type="number" id="kaIntervalDays" name="kaIntervalDays" min="1" max="3650" value="175"></div>
+                <div class="form-group"><label>执行卡槽</label>
+                  <select id="kaSlot" name="kaSlot">
+                    <option value="2">SIM2 (副号 · 上方卡槽)</option>
+                    <option value="1">SIM1 (主号 · 下方卡槽)</option>
+                  </select>
+                </div>
                 <div class="form-group"><label>动作</label>
                   <select id="kaAction" name="kaAction">
-                    <option value="1">蜂窝 HTTP 下载 payload</option>
+                    <option value="1">蜂窝 HTTP 下载 payload (仅 SIM2)</option>
                     <option value="2">发送短信</option>
                     <option value="3">USSD 查询</option>
                   </select>
                 </div>
               </div>
               <div class="form-row">
-                <div class="form-group"><label>目标 eSIM 卡（可选 · 当前卡槽）</label>
+                <div class="form-group"><label>目标 eSIM 卡（仅 SIM2 可选）</label>
                   <select id="kaProfileSel" onchange="profSelChange('kaProfile')"></select>
                   <input type="text" id="kaProfileCustom" maxlength="64" placeholder="手动输入 ICCID 或别名" style="display:none;margin-top:8px;" oninput="profSelChange('kaProfile')">
                 </div>
                 <div class="form-group"><label>目标（短信号码 / USSD 码；HTTP 留空）</label><input type="text" id="kaTarget" name="kaTarget" placeholder="如 10086 或 *122#"></div>
               </div>
-              <div class="form-group"><label>保号 URL（HTTP 下载 payload）</label><input type="url" id="kaUrl" name="kaUrl" placeholder="https://gg.incrafttime.top/api/payload?size=64342"></div>
+              <div class="form-row">
+                <div class="form-group"><label>保号短信内容（发送短信时有效，留空默认 keepalive）</label><input type="text" id="kaContent" name="kaContent" maxlength="160" placeholder="默认 keepalive"></div>
+                <div class="form-group"><label>保号 URL（HTTP 下载 payload）</label><input type="url" id="kaUrl" name="kaUrl" placeholder="https://gg.incrafttime.top/api/payload?size=64342"></div>
+              </div>
               <div class="st-task-foot">
                 <span class="form-hint" style="margin:0;">周期建议小于运营商要求（giffgaff 180 天设 175）；指定卡时保号前自动切换、完成后切回原卡</span>
                 <span class="btn-row"><button type="button" class="btn btn-secondary btn-sm" onclick="kaRun()">立即执行</button><button type="button" class="btn btn-secondary btn-sm" onclick="kaReset()">重置基准日</button></span>

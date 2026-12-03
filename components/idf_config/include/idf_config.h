@@ -44,6 +44,7 @@ struct IdfSchedTask {
     bool switchBack = true;  // 任务完成后切回执行前启用的 Profile
     int intervalDays = 30;   // 触发周期（天）
     uint8_t action = 0;      // 0=推送提醒 1=蜂窝HTTP ping 2=发短信 3=USSD
+    uint8_t simSlot = 2;     // 1=SIM1 2=SIM2(默认)
     std::string target;      // ping URL / 短信号码 / USSD 码
     std::string payload;     // 推送/短信内容
     int startMinute = -1;    // -1=沿用间隔时长；0..1439=到期日当地时分
@@ -89,7 +90,9 @@ struct IdfConfig {
     bool kaEnabled = false;
     int kaIntervalDays = 175;
     uint8_t kaAction = 1;
+    uint8_t kaSlot = 2;      // 1=SIM1 2=SIM2(默认)
     std::string kaTarget;
+    std::string kaContent;   // 保号短信内容(留空默认 keepalive)
     std::string kaUrl = IDF_KEEPALIVE_DEFAULT_URL;
     std::string kaProfile;
     uint32_t kaLastTime = 0;
@@ -152,7 +155,8 @@ esp_err_t idf_config_validate_forward_rules(const std::string& rules, std::strin
 std::string idf_config_translate_perl_classes(const std::string& pattern);
 esp_err_t idf_config_save_forward_rules(const std::string& rules);
 esp_err_t idf_config_save_keepalive(bool enabled, int interval_days, uint8_t action,
-                                    const std::string& target, const std::string& url,
+                                    uint8_t slot, const std::string& target,
+                                    const std::string& content, const std::string& url,
                                     const std::string& profile);
 esp_err_t idf_config_save_system_schedule(bool reboot_enabled, int reboot_hour,
                                           bool hb_enabled, int hb_hour,
@@ -265,7 +269,9 @@ struct IdfKeepaliveRunView {
     bool kaEnabled = false;
     int kaIntervalDays = 175;
     uint8_t kaAction = 1;
+    uint8_t kaSlot = 2;      // 1=SIM1 2=SIM2(默认)
     std::string kaTarget;
+    std::string kaContent;   // 保号短信内容(留空默认 keepalive)
     std::string kaUrl = IDF_KEEPALIVE_DEFAULT_URL;
     std::string kaProfile;
     uint32_t kaLastTime = 0;

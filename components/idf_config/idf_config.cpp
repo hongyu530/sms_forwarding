@@ -592,7 +592,10 @@ esp_err_t idf_config_load(void)
         next.kaEnabled = read_bool(nvs, "kaEn", false);
         next.kaIntervalDays = read_i32(nvs, "kaDays", 175);
         next.kaAction = read_u8(nvs, "kaAct", 1);
+        next.kaSlot = read_u8(nvs, "kaSlot", 2);
+        if (next.kaSlot != 1 && next.kaSlot != 2) next.kaSlot = 2;
         next.kaTarget = read_str(nvs, "kaTarget", "", 64);
+        next.kaContent = read_str(nvs, "kaContent", "", 160);
         next.kaUrl = read_str(nvs, "kaUrl", IDF_KEEPALIVE_DEFAULT_URL, 256);
         next.kaProfile = read_str(nvs, "kaProfile", "", 64);
         next.kaLastTime = read_u32(nvs, "kaLast", 0);
@@ -655,6 +658,8 @@ esp_err_t idf_config_load(void)
             snprintf(key, sizeof(key), "st%dBack", i); t.switchBack = read_bool(nvs, key, true);
             snprintf(key, sizeof(key), "st%dDays", i); t.intervalDays = read_i32(nvs, key, 30);
             snprintf(key, sizeof(key), "st%dAct", i); t.action = read_u8(nvs, key, 0);
+            snprintf(key, sizeof(key), "st%dSlot", i); t.simSlot = read_u8(nvs, key, 2);
+            if (t.simSlot != 1 && t.simSlot != 2) t.simSlot = 2;
             snprintf(key, sizeof(key), "st%dTgt", i); t.target = read_str(nvs, key, "", 128);
             snprintf(key, sizeof(key), "st%dPay", i); t.payload = read_str(nvs, key, "", 128);
             snprintf(key, sizeof(key), "st%dTime", i); t.startMinute = read_i32(nvs, key, -1);
@@ -759,7 +764,9 @@ std::string idf_config_export_text(bool full_export)
     append_kv_i(out, "kaEnabled", c.kaEnabled ? 1 : 0);
     append_kv_i(out, "kaIntervalDays", c.kaIntervalDays);
     append_kv_i(out, "kaAction", c.kaAction);
+    append_kv_i(out, "kaSlot", c.kaSlot);
     append_kv(out, "kaTarget", c.kaTarget);
+    append_kv(out, "kaContent", c.kaContent);
     append_kv(out, "kaUrl", c.kaUrl);
     append_kv(out, "kaProfile", c.kaProfile);
     append_kv_u32(out, "kaLastTime", c.kaLastTime);
@@ -822,6 +829,8 @@ std::string idf_config_export_text(bool full_export)
         append_kv_i(out, key, t.intervalDays);
         snprintf(key, sizeof(key), "st%dAct", i);
         append_kv_i(out, key, t.action);
+        snprintf(key, sizeof(key), "st%dSlot", i);
+        append_kv_i(out, key, t.simSlot);
         snprintf(key, sizeof(key), "st%dTgt", i);
         append_kv(out, key, t.target);
         snprintf(key, sizeof(key), "st%dPay", i);
@@ -900,7 +909,9 @@ static bool apply_import_key(IdfConfig& c, const std::string& key, const std::st
     if (key == "kaEnabled") { c.kaEnabled = bool_from_text(value); return true; }
     if (key == "kaIntervalDays") return import_int_field(c.kaIntervalDays, value);
     if (key == "kaAction") return import_u8_field(c.kaAction, value);
+    if (key == "kaSlot") { uint8_t s = 2; bool ok = import_u8_field(s, value); if (ok) c.kaSlot = (s == 1 ? 1 : 2); return ok; }
     if (key == "kaTarget") { c.kaTarget = value; return true; }
+    if (key == "kaContent") { c.kaContent = value; return true; }
     if (key == "kaUrl") { c.kaUrl = value.empty() ? IDF_KEEPALIVE_DEFAULT_URL : value; return true; }
     if (key == "kaProfile") { c.kaProfile = value; return true; }
     if (key == "kaLastTime") return import_u32_field(c.kaLastTime, value);
@@ -941,6 +952,7 @@ static bool apply_import_key(IdfConfig& c, const std::string& key, const std::st
         if (suffix == "Back") { t.switchBack = bool_from_text(value); return true; }
         if (suffix == "Days") return import_int_field(t.intervalDays, value);
         if (suffix == "Act") return import_u8_field(t.action, value);
+        if (suffix == "Slot") { uint8_t s = 2; bool ok = import_u8_field(s, value); if (ok) t.simSlot = (s == 1 ? 1 : 2); return ok; }
         if (suffix == "Tgt") { t.target = value; return true; }
         if (suffix == "Pay") { t.payload = value; return true; }
         if (suffix == "Time") return import_int_field(t.startMinute, value);
@@ -1364,6 +1376,7 @@ static esp_err_t write_sched_tasks(nvs_handle_t nvs, const IdfSchedTask tasks[ID
         snprintf(key, sizeof(key), "st%dBack", i); if (err == ESP_OK) err = nvs_set_u8(nvs, key, t.switchBack ? 1 : 0);
         snprintf(key, sizeof(key), "st%dDays", i); if (err == ESP_OK) err = nvs_set_i32(nvs, key, t.intervalDays);
         snprintf(key, sizeof(key), "st%dAct", i); if (err == ESP_OK) err = nvs_set_u8(nvs, key, t.action);
+        snprintf(key, sizeof(key), "st%dSlot", i); if (err == ESP_OK) err = nvs_set_u8(nvs, key, t.simSlot == 1 ? 1 : 2);
         snprintf(key, sizeof(key), "st%dTgt", i); if (err == ESP_OK) err = write_str(nvs, key, t.target);
         snprintf(key, sizeof(key), "st%dPay", i); if (err == ESP_OK) err = write_str(nvs, key, t.payload);
         snprintf(key, sizeof(key), "st%dTime", i); if (err == ESP_OK) err = nvs_set_i32(nvs, key, t.startMinute);
@@ -1401,7 +1414,9 @@ static esp_err_t save_config_to_nvs(const IdfConfig& c)
     if (err == ESP_OK) err = nvs_set_u8(nvs, "kaEn", c.kaEnabled ? 1 : 0);
     if (err == ESP_OK) err = nvs_set_i32(nvs, "kaDays", c.kaIntervalDays);
     if (err == ESP_OK) err = nvs_set_u8(nvs, "kaAct", c.kaAction);
+    if (err == ESP_OK) err = nvs_set_u8(nvs, "kaSlot", c.kaSlot == 1 ? 1 : 2);
     if (err == ESP_OK) err = write_str(nvs, "kaTarget", c.kaTarget);
+    if (err == ESP_OK) err = write_str(nvs, "kaContent", c.kaContent);
     if (err == ESP_OK) err = write_str(nvs, "kaUrl", c.kaUrl.empty() ? IDF_KEEPALIVE_DEFAULT_URL : c.kaUrl);
     if (err == ESP_OK) err = write_str(nvs, "kaProfile", c.kaProfile);
     if (err == ESP_OK) err = nvs_set_u32(nvs, "kaLast", c.kaLastTime);
@@ -1847,15 +1862,19 @@ esp_err_t idf_config_save_forward_rules(const std::string& rules)
 }
 
 esp_err_t idf_config_save_keepalive(bool enabled, int interval_days, uint8_t action,
-                                    const std::string& target, const std::string& url,
+                                    uint8_t slot, const std::string& target,
+                                    const std::string& content, const std::string& url,
                                     const std::string& profile)
 {
     int next_days = interval_days;
     uint8_t next_action = action;
+    uint8_t next_slot = (slot == 1 ? 1 : 2);
     std::string next_target = target;
+    std::string next_content = idf_util_trim_copy(content);
     std::string next_url = url.empty() ? std::string(IDF_KEEPALIVE_DEFAULT_URL) : url;
     std::string next_profile = idf_util_trim_copy(profile);
     limit_utf8_bytes(next_target, 64);
+    limit_utf8_bytes(next_content, 160);
     limit_utf8_bytes(next_url, 256);
     limit_utf8_bytes(next_profile, 64);
 
@@ -1871,7 +1890,9 @@ esp_err_t idf_config_save_keepalive(bool enabled, int interval_days, uint8_t act
     err = nvs_set_u8(nvs, "kaEn", enabled ? 1 : 0);
     if (err == ESP_OK) err = nvs_set_i32(nvs, "kaDays", next_days);
     if (err == ESP_OK) err = nvs_set_u8(nvs, "kaAct", next_action);
+    if (err == ESP_OK) err = nvs_set_u8(nvs, "kaSlot", next_slot);
     if (err == ESP_OK) err = write_str(nvs, "kaTarget", next_target);
+    if (err == ESP_OK) err = write_str(nvs, "kaContent", next_content);
     if (err == ESP_OK) err = write_str(nvs, "kaUrl", next_url);
     if (err == ESP_OK) err = write_str(nvs, "kaProfile", next_profile);
     err = commit_field_save(nvs, err, "保号任务");
@@ -1880,7 +1901,9 @@ esp_err_t idf_config_save_keepalive(bool enabled, int interval_days, uint8_t act
         s_config.kaEnabled = enabled;
         s_config.kaIntervalDays = next_days;
         s_config.kaAction = next_action;
+        s_config.kaSlot = next_slot;
         s_config.kaTarget = next_target;
+        s_config.kaContent = next_content;
         s_config.kaUrl = next_url;
         s_config.kaProfile = next_profile;
         xSemaphoreGive(s_config_mutex);
@@ -1971,7 +1994,9 @@ esp_err_t idf_config_save_sched_tasks(const IdfSchedTask tasks[IDF_MAX_SCHED_TAS
         limit_utf8_bytes(next[i].name, 32);
         limit_utf8_bytes(next[i].profile, 64);
         next[i].intervalDays = clamp_int(next[i].intervalDays, 1, 3650);
+        next[i].action = tasks[i].action;
         if (next[i].action > 3) next[i].action = 0;
+        next[i].simSlot = (tasks[i].simSlot == 1 ? 1 : 2);
         limit_utf8_bytes(next[i].target, 128);
         limit_utf8_bytes(next[i].payload, 128);
         next[i].lastRun = last_run[i];
@@ -2225,7 +2250,9 @@ IdfKeepaliveRunView idf_config_get_keepalive_run_view(void)
     view.kaEnabled = s_config.kaEnabled;
     view.kaIntervalDays = s_config.kaIntervalDays;
     view.kaAction = s_config.kaAction;
+    view.kaSlot = s_config.kaSlot;
     view.kaTarget = s_config.kaTarget;
+    view.kaContent = s_config.kaContent;
     view.kaUrl = s_config.kaUrl;
     view.kaProfile = s_config.kaProfile;
     view.kaLastTime = s_config.kaLastTime;

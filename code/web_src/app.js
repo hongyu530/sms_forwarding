@@ -1044,7 +1044,7 @@
       var fillForm = !document.getElementById('kaFormFlag');
       // 首次回填逐字段检查：请求在途期间已经修改的值由用户保留，其余字段正常加载。
       var before = {};
-      ['kaEnabled', 'kaIntervalDays', 'kaAction', 'kaTarget', 'kaProfile', 'kaProfileSel', 'kaProfileCustom', 'kaUrl', 'pingUrl'].forEach(function(id) {
+      ['kaEnabled', 'kaIntervalDays', 'kaAction', 'kaSlot', 'kaTarget', 'kaContent', 'kaProfile', 'kaProfileSel', 'kaProfileCustom', 'kaUrl', 'pingUrl'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) before[id] = {el: el, value: id === 'kaEnabled' ? el.checked : el.value, edit: el._editVersion || 0};
       });
@@ -1062,7 +1062,9 @@
         fill('kaEnabled', d.enabled);
         fill('kaIntervalDays', d.intervalDays);
         fill('kaAction', d.action);
+        fill('kaSlot', d.slot == 1 ? '1' : '2');
         fill('kaTarget', d.target || '');
+        fill('kaContent', d.content || '');
         if (fillForm && untouched('kaProfile') && untouched('kaProfileSel') && untouched('kaProfileCustom')) profInit('kaProfile', d.profile || '');
         var kaUrl = d.url || '';
         fill('kaUrl', kaUrl);
@@ -1210,8 +1212,9 @@
             '<div class="form-group"><label>周期（天）</label><input type="number" name="st' + i + 'Days" id="st' + i + 'Days" min="1" max="3650" value="30"></div>' +
           '</div>' +
           '<div class="form-row">' +
-            '<div class="form-group"><label>动作</label><select name="st' + i + 'Act" id="st' + i + 'Act" onchange="stSyncAction(' + i + ')"><option value="0">推送自定义提醒</option><option value="1">蜂窝 HTTP 下载(ping)</option><option value="2">发送短信</option><option value="3">USSD 查询</option></select></div>' +
-            '<div class="form-group"><label>目标 eSIM Profile</label><input type="hidden" name="st' + i + 'Prof" id="st' + i + 'Prof"><select id="st' + i + 'ProfSel" onchange="profSelChange(&quot;st' + i + 'Prof&quot;)"></select><input type="text" id="st' + i + 'ProfCustom" maxlength="64" placeholder="手动输入 ICCID/别名" style="display:none;margin-top:8px;" oninput="profSelChange(&quot;st' + i + 'Prof&quot;)"></div>' +
+            '<div class="form-group"><label>动作</label><select name="st' + i + 'Act" id="st' + i + 'Act" onchange="stSyncAction(' + i + ')"><option value="0">推送自定义提醒</option><option value="1">蜂窝 HTTP 下载(ping · 仅SIM2)</option><option value="2">发送短信</option><option value="3">USSD 查询</option></select></div>' +
+            '<div class="form-group"><label>执行卡槽</label><select name="st' + i + 'Slot" id="st' + i + 'Slot"><option value="2">SIM2 (副号 · 上方卡槽)</option><option value="1">SIM1 (主号 · 下方卡槽)</option></select></div>' +
+            '<div class="form-group"><label>目标 eSIM Profile (仅SIM2)</label><input type="hidden" name="st' + i + 'Prof" id="st' + i + 'Prof"><select id="st' + i + 'ProfSel" onchange="profSelChange(&quot;st' + i + 'Prof&quot;)"></select><input type="text" id="st' + i + 'ProfCustom" maxlength="64" placeholder="手动输入 ICCID/别名" style="display:none;margin-top:8px;" oninput="profSelChange(&quot;st' + i + 'Prof&quot;)"></div>' +
           '</div>' +
           '<div class="form-group"><label>目标（URL / 号码 / USSD 码；HTTP 留空用保号 URL）</label><input type="text" name="st' + i + 'Tgt" id="st' + i + 'Tgt" maxlength="128"></div>' +
           '<div class="form-group"><label>内容（推送 / 短信正文）</label><input type="text" name="st' + i + 'Pay" id="st' + i + 'Pay" maxlength="128" placeholder="如：记得给副卡充值"></div>' +
@@ -1321,6 +1324,7 @@
             el = document.getElementById('st' + i + 'Back'); if (el) el.checked = !!t.switchBack;
             stSetVal('st' + i + 'Name', t.name); stSetVal('st' + i + 'Days', t.intervalDays);
             stSetVal('st' + i + 'Act', t.action);
+            stSetVal('st' + i + 'Slot', t.slot == 1 ? '1' : '2');
             var minute = Number(t.startMinute == null ? -1 : t.startMinute);
             stSetVal('st' + i + 'Time', minute < 0 ? '' : ('0' + Math.floor(minute / 60)).slice(-2) + ':' + ('0' + (minute % 60)).slice(-2));
             el = document.getElementById('st' + i + 'Sys'); if (el) el.checked = !!t.checkSystem;

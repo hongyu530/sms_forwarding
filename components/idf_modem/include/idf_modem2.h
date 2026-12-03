@@ -13,6 +13,7 @@ bool idf_modem2_enabled(void);
 esp_err_t idf_modem2_start(const IdfConfig& config);
 IdfModemStatus idf_modem2_get_status(void);
 esp_err_t idf_modem2_send_at(const std::string& cmd, uint32_t timeout_ms, std::string& response);
+esp_err_t idf_modem2_send_at_until(const std::string& cmd, const char* expected_prefix, uint32_t timeout_ms, std::string& response);
 esp_err_t idf_modem2_send_pdu(const std::string& cmgs_cmd, const char* pdu, uint32_t timeout_ms, std::string& response);
 bool idf_modem2_take_urc(std::string& out);
 bool idf_modem2_wait_event(uint32_t timeout_ms);

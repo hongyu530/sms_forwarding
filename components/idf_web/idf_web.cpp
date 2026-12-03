@@ -88,7 +88,7 @@ static bool cellular_job_active_locked(void);
 static bool cellular_job_active(void);
 static void set_json_no_cache(httpd_req_t* req);
 static bool valid_ussd_code(const std::string& code);
-static bool run_ussd(const std::string& code, std::string& resp_out);
+static bool run_ussd(const std::string& code, uint8_t slot, std::string& resp_out);
 
 static void json_prop(std::string& out, const char* key, const std::string& value)
 {
@@ -1134,9 +1134,12 @@ static esp_err_t handle_ussd(httpd_req_t* req)
     WebModemActionGuard modem_action;
     if (!modem_action.begin(req)) return ESP_OK;
 
-    idf_logf("网页发起 USSD 查询：%s", code.c_str());
+    std::string slot_raw;
+    get_query_param(req, "slot", slot_raw);
+    uint8_t slot = (slot_raw == "sim1" || slot_raw == "1") ? 1 : 2;
+    idf_logf("网页发起 USSD 查询(SIM%u)：%s", static_cast<unsigned>(slot), code.c_str());
     std::string message;
-    bool success = run_ussd(code, message);
+    bool success = run_ussd(code, slot, message);
     std::string body = "{\"success\":";
     body += success ? "true" : "false";
     body += ",";
@@ -1321,6 +1324,9 @@ static void parse_sched_tasks_form(const IdfFormFields& fields,
         tasks[i].intervalDays = field_int(fields, key, 30);
         snprintf(key, sizeof(key), "st%dAct", i);
         tasks[i].action = field_u8(fields, key, 0);
+        snprintf(key, sizeof(key), "st%dSlot", i);
+        uint8_t slot = field_u8(fields, key, 2);
+        tasks[i].simSlot = (slot == 1 ? 1 : 2);
         snprintf(key, sizeof(key), "st%dTgt", i);
         tasks[i].target = field_text(fields, key);
         snprintf(key, sizeof(key), "st%dPay", i);
@@ -1537,10 +1543,13 @@ static esp_err_t handle_save(httpd_req_t* req)
     }
 
     if (ka_form) {
+        uint8_t slot = field_u8(fields, "kaSlot", 2);
         esp_err_t err = idf_config_save_keepalive(has_field(fields, "kaEnabled"),
                                                   field_int(fields, "kaIntervalDays", 175),
                                                   field_u8(fields, "kaAction", 1),
+                                                  slot == 1 ? 1 : 2,
                                                   field_text(fields, "kaTarget"),
+                                                  field_text(fields, "kaContent"),
                                                   field_text(fields, "kaUrl"),
                                                   field_text(fields, "kaProfile"));
         if (err != ESP_OK) return fail(err);
@@ -2834,11 +2843,13 @@ static bool valid_ussd_code(const std::string& code)
 }
 
 // 网页/保号/定时任务三处共用的 USSD 发送：resp_out 为 +CUSD 上报原文，无上报时为错误名
-static bool run_ussd(const std::string& code, std::string& resp_out)
+static bool run_ussd(const std::string& code, uint8_t slot, std::string& resp_out)
 {
     std::string cmd = "AT+CUSD=1,\"" + code + "\",15";
     std::string resp;
-    esp_err_t err = idf_modem_send_at_until(cmd, "+CUSD:", 20000, resp);
+    esp_err_t err = (slot == 1)
+                        ? idf_modem2_send_at_until(cmd, "+CUSD:", 20000, resp)
+                        : idf_modem_send_at_until(cmd, "+CUSD:", 20000, resp);
     resp_out = resp.empty() ? std::string(esp_err_to_name(err)) : resp;
     return err == ESP_OK && resp.find("+CUSD:") != std::string::npos;
 }
@@ -3010,7 +3021,7 @@ static void keepalive_task(void* arg_raw)
     std::string profile_note = keepalive_profile_note(cfg);
     if (!profile_note.empty()) idf_logf("保号任务%s", profile_note.c_str());
     EsimJobSwitch esim_switch;
-    bool esim_ready = keepalive_prepare_esim(cfg, esim_switch, message);
+    bool esim_ready = (cfg.kaSlot == 1) ? true : keepalive_prepare_esim(cfg, esim_switch, message);
     if (!esim_ready) {
         ok = false;
     } else if (cfg.kaAction == 2) {
@@ -3019,7 +3030,10 @@ static void keepalive_task(void* arg_raw)
         } else {
             std::string prefix = message;
             std::string sms_msg;
-            esp_err_t err = idf_sms_send_text(cfg.kaTarget, "keepalive", sms_msg);
+            std::string sms_body = cfg.kaContent.empty() ? std::string("keepalive") : cfg.kaContent;
+            esp_err_t err = (cfg.kaSlot == 1)
+                                ? idf_sms2_enqueue_outgoing(cfg.kaTarget, sms_body, sms_msg)
+                                : idf_sms_send_text(cfg.kaTarget, sms_body, sms_msg);
             ok = (err == ESP_OK);
             message = prefix.empty() ? sms_msg : (prefix + "；" + sms_msg);
         }
@@ -3029,9 +3043,12 @@ static void keepalive_task(void* arg_raw)
         } else {
             std::string prefix = message.empty() ? std::string() : (message + "；");
             std::string ussd_msg;
-            ok = run_ussd(cfg.kaTarget, ussd_msg);
+            ok = run_ussd(cfg.kaTarget, cfg.kaSlot, ussd_msg);
             message = prefix + ussd_msg;
         }
+    } else if (cfg.kaSlot == 1) {
+        ok = false;
+        message = "SIM1 暂不支持蜂窝 HTTP，请改用发短信或 USSD 保号";
     } else {
         IdfCellularHttpResult result;
         std::string url = cfg.kaUrl.empty() ? std::string(IDF_KEEPALIVE_DEFAULT_URL) : cfg.kaUrl;
@@ -3057,7 +3074,9 @@ static void keepalive_task(void* arg_raw)
             message += "，已更新保号基准日";
         }
         idf_log_line("保号动作成功");
-        std::string notice = "保号动作已成功执行。\n方式: ";
+        std::string notice = "保号动作已成功执行。\n卡槽: ";
+        notice += (cfg.kaSlot == 1 ? "SIM1" : "SIM2");
+        notice += "\n方式: ";
         notice += (cfg.kaAction == 2 ? "发送短信" : (cfg.kaAction == 3 ? "USSD 查询" : "蜂窝数据流量"));
         notice += "\n结果: " + message;
         enqueue_maintenance_notice(cfg.tzOffsetMin, cfg.emailEnabled, "保号动作已执行", notice, now);
@@ -3240,6 +3259,10 @@ static bool sched_run_action(const IdfSchedRunView& cfg,
             return false;
         }
         case 1: {  // 蜂窝 HTTP 下载(ping)
+            if (t.simSlot == 1) {
+                message = "SIM1 暂不支持蜂窝 HTTP，请改用发短信或 USSD";
+                return false;
+            }
             std::string url = t.target;
             if (url.empty()) url = cfg.kaUrl.empty() ? std::string(IDF_KEEPALIVE_DEFAULT_URL) : cfg.kaUrl;
             IdfCellularHttpResult result;
@@ -3252,14 +3275,21 @@ static bool sched_run_action(const IdfSchedRunView& cfg,
                 message = "短信目标号码为空";
                 return false;
             }
+            std::string sms_body = t.payload.empty() ? std::string("scheduled task") : t.payload;
+            if (t.simSlot == 1) {
+                if (t.checkReply) {
+                    message = "SIM1 暂不支持短信回复检测";
+                    return false;
+                }
+                esp_err_t err = idf_sms2_enqueue_outgoing(t.target, sms_body, message);
+                return err == ESP_OK;
+            }
             if (t.checkReply && !idf_sms_reply_check_begin(t.replySender, t.replyBody)) {
                 message = "无法启动短信回复检测";
                 return false;
             }
             std::string sms_msg;
-            esp_err_t err = idf_sms_send_text(t.target,
-                                              t.payload.empty() ? std::string("scheduled task") : t.payload,
-                                              sms_msg, t.checkReply);
+            esp_err_t err = idf_sms_send_text(t.target, sms_body, sms_msg, t.checkReply);
             message = sms_msg;
             if (!t.checkReply) return err == ESP_OK;
             if (err != ESP_OK) {
@@ -3281,7 +3311,7 @@ static bool sched_run_action(const IdfSchedRunView& cfg,
                 message = "USSD 码为空或包含非法字符";
                 return false;
             }
-            return run_ussd(t.target, message);
+            return run_ussd(t.target, t.simSlot, message);
         }
         default:
             message = "未知动作类型";
@@ -3311,7 +3341,7 @@ static void sched_task_worker(void* arg_raw)
     bool ok = false;
     EsimJobSwitch sw;
     bool prep_ok = true;
-    if (!t.profile.empty()) {
+    if (t.simSlot != 1 && !t.profile.empty()) {
         sched_set_job_message(label + ": 正在切换 eSIM Profile");
         std::string prep_msg;
         prep_ok = esim_prepare_profile(t.profile, sw, prep_msg);
@@ -3956,11 +3986,13 @@ static esp_err_t handle_keepalive(httpd_req_t* req)
     body.reserve(840);
     char buf[160];
     snprintf(buf, sizeof(buf),
-             "{\"enabled\":%s,\"intervalDays\":%d,\"action\":%u,",
+             "{\"enabled\":%s,\"intervalDays\":%d,\"action\":%u,\"slot\":%u,",
              cfg.kaEnabled ? "true" : "false", cfg.kaIntervalDays,
-             static_cast<unsigned>(cfg.kaAction));
+             static_cast<unsigned>(cfg.kaAction),
+             static_cast<unsigned>(cfg.kaSlot == 1 ? 1 : 2));
     body += buf;
     json_prop(body, "target", cfg.kaTarget); body += ",";
+    json_prop(body, "content", cfg.kaContent); body += ",";
     json_prop(body, "url", cfg.kaUrl); body += ",";
     json_prop(body, "profile", cfg.kaProfile); body += ",";
     snprintf(buf, sizeof(buf),
@@ -4077,11 +4109,12 @@ static esp_err_t handle_schedtask(httpd_req_t* req)
         if (i) body += ",";
         snprintf(buf, sizeof(buf),
                  "{\"enabled\":%s,\"switchBack\":%s,\"intervalDays\":%d,"
-                 "\"action\":%u,\"daysLeft\":%d,\"lastTime\":%u,",
+                 "\"action\":%u,\"slot\":%u,\"daysLeft\":%d,\"lastTime\":%u,",
                  t.enabled ? "true" : "false",
                  t.switchBack ? "true" : "false",
                  t.intervalDays,
                  static_cast<unsigned>(t.action),
+                 static_cast<unsigned>(t.simSlot == 1 ? 1 : 2),
                  days_left,
                  static_cast<unsigned>(t.lastRun));
         body += buf;

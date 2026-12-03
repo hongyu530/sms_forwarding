@@ -357,6 +357,7 @@ static void m2_init_modem_locked()
     if (m2_send_at_locked("AT+CMGF=0", 400, resp) != ESP_OK) ok = false;
     if (m2_send_at_locked("AT+CPMS=\"ME\",\"ME\",\"ME\"", 500, resp) != ESP_OK) ok = false;
     if (m2_send_at_locked("AT+CNMI=2,2,0,0,0", 400, resp) != ESP_OK) ok = false;
+    m2_send_at_locked(idf_config_net_led_enabled() ? "AT+MLED=0,1" : "AT+MLED=0,0", 400, resp);
 
     std::string imei;
     if (m2_send_at_locked("AT+CGSN=1", 500, resp) == ESP_OK) {
@@ -1105,6 +1106,57 @@ esp_err_t idf_modem2_apply_settings(const IdfConfig& cfg)
     return res;
 }
 
+bool idf_modem2_sms_health_check(std::string& summary)
+{
+    summary.clear();
+    if (!s_m2_started || !s_m2_at_mutex) {
+        summary = "SIM1 模组未启动";
+        return false;
+    }
+    if (xSemaphoreTake(s_m2_at_mutex, pdMS_TO_TICKS(5000)) != pdTRUE) {
+        summary = "SIM1 AT 通道忙";
+        return false;
+    }
+    std::string resp;
+    bool fixed = false;
+    bool ok = true;
+    if (m2_send_at_locked("AT", 500, resp) != ESP_OK) {
+        ok = false;
+        summary = "SIM1 AT 无响应";
+    } else if (m2_send_at_locked("AT+CPIN?", 1500, resp) != ESP_OK || resp.find("READY") == std::string::npos) {
+        ok = false;
+        summary = "SIM1 SIM 卡未就绪";
+    } else {
+        if (m2_send_at_locked("AT+CMGF?", 500, resp) != ESP_OK || resp.find("+CMGF: 0") == std::string::npos) {
+            m2_send_at_locked("AT+CMGF=0", 500, resp);
+            fixed = true;
+        }
+        if (m2_send_at_locked("AT+CNMI?", 500, resp) != ESP_OK || resp.find("+CNMI: 2,2") == std::string::npos) {
+            m2_send_at_locked("AT+CNMI=2,2,0,0,0", 500, resp);
+            fixed = true;
+        }
+        if (m2_send_at_locked("AT+CPMS?", 500, resp) != ESP_OK || resp.find("\"ME\"") == std::string::npos) {
+            m2_send_at_locked("AT+CPMS=\"ME\",\"ME\",\"ME\"", 500, resp);
+            fixed = true;
+        }
+        summary = fixed ? "SIM1 发现异常并已重配恢复" : "SIM1 正常";
+    }
+    xSemaphoreGive(s_m2_at_mutex);
+    return ok;
+}
+
+void idf_modem2_power_off_for_restart(void)
+{
+    if (s_m2_started && s_m2_at_mutex && xSemaphoreTake(s_m2_at_mutex, pdMS_TO_TICKS(1500)) == pdTRUE) {
+        std::string resp;
+        m2_send_at_locked("AT+CFUN=1,1", 1500, resp);
+        xSemaphoreGive(s_m2_at_mutex);
+    }
+#if CONFIG_SMS_MODEM2_EN_PIN >= 0
+    gpio_set_level(MODEM2_EN, 0);
+#endif
+}
+
 #else
 
 bool idf_modem2_enabled(void) { return false; }
@@ -1123,5 +1175,7 @@ esp_err_t idf_modem2_reset_uicc(void) { return ESP_ERR_NOT_SUPPORTED; }
 void idf_modem2_begin_esim_operation(void) {}
 void idf_modem2_end_esim_operation(void) {}
 esp_err_t idf_modem2_apply_settings(const IdfConfig&) { return ESP_ERR_NOT_SUPPORTED; }
+bool idf_modem2_sms_health_check(std::string& summary) { summary = "disabled"; return true; }
+void idf_modem2_power_off_for_restart(void) {}
 
 #endif

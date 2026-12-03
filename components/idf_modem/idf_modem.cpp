@@ -510,7 +510,7 @@ static void preserve_uart_urc_line(const std::string& raw, int64_t received_us)
     }
 
     bool cmt = line.rfind("+CMT:", 0) == 0;
-    bool standalone = line.rfind("+CMTI:", 0) == 0 || line.rfind("+CLIP:", 0) == 0 || line == "RING";
+    bool standalone = line.rfind("+CMTI:", 0) == 0 || line.rfind("+CLIP:", 0) == 0 || line == "RING" || line.rfind("+CRING:", 0) == 0;
     bool is_pdu = s_uart_wait_cmt_pdu && looks_like_pdu_line(line);
     if (cmt || standalone || is_pdu) {
         append_urc_text(line + "\r\n", received_us);
@@ -3169,6 +3169,10 @@ void idf_modem_invalidate_sim_identity(void)
 
 void idf_modem_power_off_for_restart(void)
 {
+    if (s_started) {
+        std::string resp;
+        idf_modem_send_at("AT+CFUN=1,1", 1500, resp);
+    }
 #if CONFIG_SMS_MODEM_EN_PIN >= 0
     // 保持 PWR_ON/OFF 松开态(GPIO=0)，避免 ESP 重启期间误按模组电源键
     gpio_set_level(MODEM_EN, 0);

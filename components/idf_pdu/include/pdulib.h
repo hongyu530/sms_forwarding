@@ -237,6 +237,8 @@ private:
   int smsOffset;
   int concatInfo[3];
   unsigned char udhbuffer[8];
+  bool SPstart = false;
+  unsigned short spair[2] = {};
   bool phoneNumberLegal(const char *);  // check SCA/recipient number legal format
 
   // helper methods

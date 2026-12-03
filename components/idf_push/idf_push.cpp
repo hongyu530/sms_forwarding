@@ -2044,11 +2044,31 @@ static bool process_test_one()
     return true;
 }
 
+static bool inbox_id_inflight_locked(uint32_t inbox_id)
+{
+    if (inbox_id == 0) return false;
+    for (const auto& j : s_forward_jobs) {
+        if (j.used && j.inboxId == inbox_id) return true;
+    }
+    for (const auto& j : s_push_jobs) {
+        if (j.used && j.inboxId == inbox_id) return true;
+    }
+    for (const auto& j : s_email_jobs) {
+        if (j.used && j.inboxId == inbox_id) return true;
+    }
+    return false;
+}
+
 static void drain_boot_pending(std::vector<IdfInboxEntry>& boot_pending)
 {
     while (!boot_pending.empty()) {
         const IdfInboxEntry& e = boot_pending.front();
-        if (!idf_push_enqueue_forward(e.sender.c_str(), e.text.c_str(), e.ts.c_str(), e.id)) break;
+        bool already = false;
+        if (s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+            already = inbox_id_inflight_locked(e.id);
+            xSemaphoreGive(s_mutex);
+        }
+        if (!already && !idf_push_enqueue_forward(e.sender.c_str(), e.text.c_str(), e.ts.c_str(), e.id)) break;
         boot_pending.erase(boot_pending.begin());
     }
     if (boot_pending.empty() && boot_pending.capacity() > 0) {
@@ -2064,6 +2084,7 @@ static void push_task(void*)
         idf_logf("发现 %u 条重启前待处理短信，自动重新入队转发",
                  static_cast<unsigned>(boot_pending.size()));
     }
+    int64_t last_pending_scan_us = esp_timer_get_time();
     while (true) {
         if (!boot_pending.empty()) drain_boot_pending(boot_pending);
         bool did = process_forward_one();
@@ -2072,11 +2093,25 @@ static void push_task(void*)
         if (!did) did = process_test_one();
         if (did) {
             vTaskDelay(pdMS_TO_TICKS(10));
-        } else if (s_wake_sem) {
-            // 空闲时等唤醒信号：入队即处理；100ms 超时兜底以按时拾取退避重试任务
-            xSemaphoreTake(s_wake_sem, pdMS_TO_TICKS(100));
         } else {
-            vTaskDelay(pdMS_TO_TICKS(100));
+            // 空闲且转发入口队列为空时，每 30 秒补扫一次持久化 PENDING 记录，防止高峰期满队遗漏
+            int64_t now_us = esp_timer_get_time();
+            if (boot_pending.empty() && idf_push_forward_queue_depth() == 0 &&
+                (now_us - last_pending_scan_us) >= 30LL * 1000LL * 1000LL) {
+                last_pending_scan_us = now_us;
+                std::vector<IdfInboxEntry> pending = idf_inbox_list_pending();
+                if (!pending.empty()) {
+                    boot_pending = std::move(pending);
+                    drain_boot_pending(boot_pending);
+                    continue;
+                }
+            }
+            if (s_wake_sem) {
+                // 空闲时等唤醒信号：入队即处理；100ms 超时兜底以按时拾取退避重试任务
+                xSemaphoreTake(s_wake_sem, pdMS_TO_TICKS(100));
+            } else {
+                vTaskDelay(pdMS_TO_TICKS(100));
+            }
         }
     }
 }

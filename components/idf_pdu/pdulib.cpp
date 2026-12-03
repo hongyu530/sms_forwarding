@@ -606,7 +606,7 @@ int PDU::pduGsm7_to_unicode(const char *pdu, int totalSeptets, int skipSeptets, 
   Decode a complete message
   returns true for success else false
 */
-extern bool SPstart;  // 定义在下方 ucs2_to_utf8 附近
+// SPstart 已移入 PDU 类成员
 
 namespace {
 enum class DcsKind {
@@ -907,8 +907,7 @@ eDecodeStatus PDU::decodePDUEx(const char *pdu, PduMeta *meta)
 #define BITS76ON 0B11000000
 #define BIT7ON6OFF 0B10000000
 #define BITS0TO5ON 0B00111111
-bool SPstart = false;
-unsigned short spair[2]; // save surrogate pair
+// SPstart / spair 已移入 PDU 类成员，确保双卡并发解码互不干扰
 
 // 单次调用最多输出 6 字节(孤立高位代理的 U+FFFD 顶替 + 当前字符)，调用方缓冲需 ≥7
 int PDU::ucs2_to_utf8(unsigned short ucs2, char *outbuf)

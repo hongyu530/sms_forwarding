@@ -3594,11 +3594,14 @@ static void scheduler_task(void*)
                 day > health_last_day && idf_modem_at_idle()) {
                 health_last_day = day;
                 store_daily_last_day("health_day", day);
-                std::string health;
-                bool health_ok = idf_modem_sms_health_check(health);
-                if (!health_ok && cfg.smsHealthNotify) {
+                std::string health2;
+                bool ok2 = idf_modem_sms_health_check(health2);
+                std::string health1;
+                bool ok1 = idf_modem2_sms_health_check(health1);
+                if ((!ok2 || !ok1) && cfg.smsHealthNotify) {
+                    std::string combined = "SIM2: " + health2 + "\nSIM1: " + health1;
                     enqueue_maintenance_notice(cfg.tzOffsetMin, cfg.emailEnabled,
-                                               "设备每日短信体检异常", health, now);
+                                               "设备每日短信体检异常", combined, now);
                 }
             }
 
@@ -3606,10 +3609,11 @@ static void scheduler_task(void*)
             if (cfg.rebootEnabled && hour == cfg.rebootHour && day > rb_last_day &&
                 uptime_ms >= 7200000ULL && system_idle_for_maintenance()) {
                 rb_last_day = day;
-                idf_log_line("每日定时重启...");
+                idf_log_line("每日定时重启(双模组同步复位)...");
                 vTaskDelay(pdMS_TO_TICKS(300));
-                // 每日重启是无人值守设备的兜底自愈手段，必须连模组一起冷启动
+                idf_modem2_power_off_for_restart();
                 idf_modem_power_off_for_restart();
+                vTaskDelay(pdMS_TO_TICKS(400));
                 esp_restart();
             }
         }
@@ -4162,9 +4166,14 @@ static esp_err_t handle_netled(httpd_req_t* req)
     WebModemActionGuard modem_action;
     if (!modem_action.begin(req)) return ESP_OK;
     std::string resp;
-    esp_err_t err = idf_modem_send_at(on ? "AT+MLED=0,1" : "AT+MLED=0,0", 3000, resp);
-    bool ok = (err == ESP_OK && resp.find("OK") != std::string::npos);
-    idf_logf("%s NET 指示灯: %s", on ? "开启" : "关闭", ok ? "成功" : "失败(模组不支持或忙)");
+    const char* led_cmd = on ? "AT+MLED=0,1" : "AT+MLED=0,0";
+    esp_err_t err2 = idf_modem_send_at(led_cmd, 3000, resp);
+    bool ok2 = (err2 == ESP_OK && resp.find("OK") != std::string::npos);
+    std::string resp1;
+    esp_err_t err1 = idf_modem2_send_at(led_cmd, 3000, resp1);
+    bool ok1 = (err1 == ESP_OK && resp1.find("OK") != std::string::npos);
+    bool ok = ok2 || ok1;
+    idf_logf("%s NET 指示灯: SIM2=%s SIM1=%s", on ? "开启" : "关闭", ok2 ? "成功" : "失败", ok1 ? "成功" : "失败");
     std::string body = "{\"success\":";
     body += ok ? "true" : "false";
     body += ",";

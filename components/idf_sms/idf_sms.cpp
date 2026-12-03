@@ -852,8 +852,8 @@ static void process_urc_line(const std::string& raw)
         return;
     }
 
-    // 来电通知：RING/+CLIP 优先处理并返回，独立于短信 PDU 等待逻辑
-    if (line == "RING" || starts_with(line, "+CLIP:")) {
+    // 来电通知：RING/+CRING/+CLIP 优先处理并返回，独立于短信 PDU 等待逻辑
+    if (line == "RING" || starts_with(line, "+CRING:") || starts_with(line, "+CLIP:")) {
         handle_call_urc_line(line);
         return;
     }

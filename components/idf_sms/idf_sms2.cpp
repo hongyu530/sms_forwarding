@@ -132,17 +132,34 @@ static void record_duplicate_sms2(const std::string& sender, const std::string& 
     s_dedup2_pos = (s_dedup2_pos + 1) % DEDUP2_CAP;
 }
 
+static std::string canonical_phone2(const std::string& raw)
+{
+    std::string num = idf_util_trim_copy(raw);
+    bool explicit_cn_prefix = (num.rfind("+86", 0) == 0 || num.rfind("0086", 0) == 0);
+    if (num.rfind("0086", 0) == 0) num.erase(0, 2);
+    std::string out;
+    out.reserve(num.size());
+    for (unsigned char ch : num) {
+        if (isdigit(ch)) out += static_cast<char>(ch);
+    }
+    if (out.rfind("86", 0) == 0 && out.size() > 2 && (explicit_cn_prefix || out.size() == 13)) {
+        return out.substr(2);
+    }
+    return out;
+}
+
 static bool is_blacklisted_sender(const std::string& raw_sender)
 {
     IdfSmsProcessView cfg = idf_config_get_sms_process_view();
     if (cfg.numberBlackList.empty() || raw_sender.empty()) return false;
+    std::string target = canonical_phone2(raw_sender);
+    if (target.empty()) return false;
     size_t pos = 0;
     while (pos < cfg.numberBlackList.size()) {
         size_t sep = cfg.numberBlackList.find_first_of(",;\r\n", pos);
         std::string item = (sep == std::string::npos) ? cfg.numberBlackList.substr(pos) : cfg.numberBlackList.substr(pos, sep - pos);
-        while (!item.empty() && isspace(static_cast<unsigned char>(item.front()))) item.erase(item.begin());
-        while (!item.empty() && isspace(static_cast<unsigned char>(item.back()))) item.pop_back();
-        if (!item.empty() && raw_sender.find(item) != std::string::npos) {
+        std::string norm = canonical_phone2(item);
+        if (!norm.empty() && norm == target) {
             return true;
         }
         if (sep == std::string::npos) break;

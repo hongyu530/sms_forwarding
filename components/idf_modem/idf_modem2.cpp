@@ -98,8 +98,12 @@ static bool m2_try_route_urc_line(const std::string& line)
         m2_append_urc(line);
         return true;
     }
+    // +CLIP: 仅当含引号(真实来电主叫号码)时作为 URC 分流，避免误截 AT+CLIP? 查询应答 "+CLIP: 1,2"
+    bool is_clip_urc = (line.rfind("+CLIP:", 0) == 0 && line.find('"') != std::string::npos);
+    bool is_ring_urc = (line == "RING" || line.rfind("+CRING:", 0) == 0);
     if (line.rfind("+CMTI:", 0) == 0 ||
-        line.rfind("+CLIP:", 0) == 0 ||
+        is_clip_urc ||
+        is_ring_urc ||
         line.rfind("+MATREADY", 0) == 0) {
         if (line.rfind("+MATREADY", 0) == 0) {
             s_m2_inited_modem = false;

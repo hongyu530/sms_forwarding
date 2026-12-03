@@ -759,7 +759,7 @@ static bool s_call_notified = false;
 static bool s_call_saw_ring = false;
 static std::string s_call_number;
 static constexpr int64_t CALL_GAP_US = 30LL * 1000 * 1000;
-static constexpr int64_t CALL_CLCC_DELAY_US = 3LL * 1000 * 1000;
+static constexpr int64_t CALL_CLCC_DELAY_US = 800LL * 1000;
 
 static std::string parse_clip_number(const std::string& line)
 {

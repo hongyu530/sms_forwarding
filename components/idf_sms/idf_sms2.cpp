@@ -25,6 +25,13 @@ static PDU s_pdu2(1024);
 static bool s_sms2_started = false;
 static std::string s_last_caller2;
 static int64_t s_last_call_us2 = 0;
+static int64_t s_call2_started_us = 0;
+static int64_t s_call2_last_urc_us = 0;
+static bool s_call2_notified = false;
+static bool s_call2_saw_ring = false;
+static std::string s_call2_number;
+static constexpr int64_t CALL2_GAP_US = 25LL * 1000LL * 1000LL;
+static constexpr int64_t CALL2_CLCC_DELAY_US = 800LL * 1000LL;
 
 struct OutSms2Job {
     char phone[40];
@@ -376,15 +383,49 @@ static void sweep_sim1_stored()
     }
 }
 
-static void handle_sim1_call(const std::string& line)
+static std::string parse_sim1_quoted_number(const std::string& line)
 {
     size_t q1 = line.find('"');
-    size_t q2 = (q1 != std::string::npos) ? line.find('"', q1 + 1) : std::string::npos;
-    std::string caller = (q1 != std::string::npos && q2 != std::string::npos && q2 > q1 + 1)
-                             ? line.substr(q1 + 1, q2 - q1 - 1)
-                             : "未知号码";
+    if (q1 == std::string::npos) return {};
+    size_t q2 = line.find('"', q1 + 1);
+    if (q2 == std::string::npos || q2 <= q1 + 1) return {};
+    return line.substr(q1 + 1, q2 - q1 - 1);
+}
+
+static std::string query_sim1_clcc_number()
+{
+    std::string resp;
+    if (idf_modem2_send_at("AT+CLCC", 1500, resp) != ESP_OK) return {};
+    size_t pos = 0;
+    while (pos < resp.size()) {
+        size_t eol = resp.find('\n', pos);
+        if (eol == std::string::npos) eol = resp.size();
+        std::string line = resp.substr(pos, eol - pos);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        size_t lead = 0;
+        while (lead < line.size() && line[lead] == ' ') ++lead;
+        if (lead > 0) line.erase(0, lead);
+        int direction = -1;
+        int state = -1;
+        if (sscanf(line.c_str(), "+CLCC: %*d,%d,%d", &direction, &state) == 2 &&
+            direction == 1 && (state == 4 || state == 5)) {
+            return parse_sim1_quoted_number(line);
+        }
+        pos = eol + 1;
+    }
+    return {};
+}
+
+static void notify_sim1_call(const std::string& number)
+{
+    if (!idf_config_call_notify_enabled()) return;
+    if (!number.empty() && is_blacklisted_sender(number)) {
+        idf_logf("[SIM1] 来电 %s 命中黑名单，已忽略提醒", mask_phone_for_log(number).c_str());
+        return;
+    }
+    std::string caller = number.empty() ? std::string("未知号码") : number;
     int64_t now_us = esp_timer_get_time();
-    if (caller == s_last_caller2 && (now_us - s_last_call_us2) < 25LL * 1000LL * 1000LL) {
+    if (caller == s_last_caller2 && (now_us - s_last_call_us2) < CALL2_GAP_US) {
         return;
     }
     s_last_caller2 = caller;
@@ -395,7 +436,38 @@ static void handle_sim1_call(const std::string& line)
     std::string ts = format_now_ts();
     uint32_t id = idf_inbox_add(sender.c_str(), body.c_str(), ts.c_str());
     idf_push_enqueue_forward(sender.c_str(), body.c_str(), ts.c_str(), id);
-    idf_log_line("[SIM1] 收到来电提醒，已加入转发队列");
+    idf_logf("[SIM1] 收到来电提醒 (%s)，已加入转发队列", mask_phone_for_log(caller).c_str());
+}
+
+static void handle_sim1_call_urc(const std::string& line)
+{
+    int64_t now_us = esp_timer_get_time();
+    if (s_call2_last_urc_us == 0 || (now_us - s_call2_last_urc_us) > CALL2_GAP_US) {
+        s_call2_started_us = now_us;
+        s_call2_notified = false;
+        s_call2_saw_ring = false;
+        s_call2_number.clear();
+    }
+    s_call2_last_urc_us = now_us;
+    if (line.rfind("+CLIP:", 0) == 0) {
+        std::string num = parse_sim1_quoted_number(line);
+        if (!num.empty()) s_call2_number = num;
+        if (!s_call2_notified && !s_call2_number.empty()) {
+            s_call2_notified = true;
+            notify_sim1_call(s_call2_number);
+        }
+    } else {
+        s_call2_saw_ring = true;
+    }
+}
+
+static void flush_pending_sim1_call()
+{
+    if (!s_call2_saw_ring || s_call2_notified) return;
+    if (esp_timer_get_time() - s_call2_started_us < CALL2_CLCC_DELAY_US) return;
+    s_call2_notified = true;
+    s_call2_number = query_sim1_clcc_number();
+    notify_sim1_call(s_call2_number);
 }
 
 static void process_outgoing_queue2()
@@ -427,9 +499,10 @@ static void sms2_task(void* arg)
     int64_t last_sweep_us = 0;
 
     while (true) {
-        idf_modem2_wait_event(1000);
+        idf_modem2_wait_event((s_call2_saw_ring && !s_call2_notified) ? 250 : 1000);
         process_outgoing_queue2();
         flush_expired_concat2();
+        flush_pending_sim1_call();
 
         std::string urc;
         if (idf_modem2_take_urc(urc)) {
@@ -455,14 +528,15 @@ static void sms2_task(void* arg)
                         int idx = atoi(line.c_str() + comma + 1);
                         if (idx > 0) read_sim1_sms_index(idx);
                     }
-                } else if (line.rfind("+CLIP:", 0) == 0) {
-                    handle_sim1_call(line);
+                } else if (line == "RING" || line.rfind("+CRING:", 0) == 0 || line.rfind("+CLIP:", 0) == 0) {
+                    handle_sim1_call_urc(line);
                 }
 
                 if (eol == std::string::npos) break;
                 pos = eol + 1;
             }
         }
+        flush_pending_sim1_call();
 
         int64_t now_us = esp_timer_get_time();
         if (now_us - last_sweep_us >= 60LL * 1000LL * 1000LL) {

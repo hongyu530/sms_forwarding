@@ -1480,10 +1480,13 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
                     tg_html += "\n🕒 时间：<code>" + html_escape(timestamp) + "</code>";
                 }
             } else {
-                bool is_call = (pure_sender.rfind("来电:", 0) == 0);
+                bool is_call = (pure_sender.rfind("来电:", 0) == 0) ||
+                               (text.rfind("来电：", 0) == 0);
                 std::string hdr_icon = is_call ? "📞" : "📩";
                 std::string hdr_kind = is_call ? "来电" : "短信";
-                std::string hdr_sender = is_call ? pure_sender.substr(strlen("来电:")) : pure_sender;
+                std::string hdr_sender = (pure_sender.rfind("来电:", 0) == 0)
+                                             ? pure_sender.substr(strlen("来电:"))
+                                             : pure_sender;
                 std::string hdr_title = slot_label.empty() ? (hdr_kind + "通知") : (slot_label + " " + hdr_kind);
                 tg_html = hdr_icon + " <b>" + html_escape(hdr_title) + "</b> · <code>" +
                           html_escape(hdr_sender) + "</code>\n"

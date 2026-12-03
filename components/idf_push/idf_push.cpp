@@ -31,6 +31,7 @@
 #include "idf_inbox.h"
 #include "idf_log.h"
 #include "idf_modem.h"
+#include "idf_modem2.h"
 #include "idf_util.h"
 #include "idf_wifi.h"
 #include "mbedtls/base64.h"
@@ -277,11 +278,78 @@ static std::string utf8_truncate(const std::string& value, size_t max_bytes)
     return value.substr(0, end) + "...";
 }
 
-static std::string local_phone_number()
+static std::string local_phone_number_for_sender(const std::string& sender)
 {
+    if (sender.rfind("[SIM1", 0) == 0) {
+        IdfModemStatus modem2 = idf_modem2_get_status();
+        if (!modem2.phone.empty()) return modem2.phone;
+        return idf_config_get_status_view().sim1Phone;
+    }
     IdfModemStatus modem = idf_modem_get_status();
     if (!modem.phone.empty()) return modem.phone;
     return idf_config_get_status_view().phoneNumber;
+}
+
+// 拆解并去重卡槽前缀（将 "[SIM1·+86186...] 10010" 归一化为 slot="SIM1", pure="10010", display="[SIM1] 10010"）
+static std::string normalize_slot_sender(const std::string& raw,
+                                         std::string& slot_label_out,
+                                         std::string& pure_sender_out)
+{
+    slot_label_out.clear();
+    pure_sender_out = raw;
+    if (raw.rfind("[SIM1", 0) == 0 || raw.rfind("[SIM2", 0) == 0) {
+        size_t close = raw.find(']');
+        if (close != std::string::npos) {
+            slot_label_out = raw.substr(1, 4);  // "SIM1" 或 "SIM2"
+            size_t rest = close + 1;
+            while (rest < raw.size() && raw[rest] == ' ') ++rest;
+            pure_sender_out = raw.substr(rest);
+            return "[" + slot_label_out + "] " + pure_sender_out;
+        }
+    }
+    return raw;
+}
+
+// 仅在包含验证码语义关键词时提取 4~8 位数字验证码，避免误提取金额/日期/电话
+static std::string extract_otp_code(const std::string& text)
+{
+    static constexpr const char* kKeywords[] = {
+        "验证码", "校验码", "动态码", "安全码", "确认码", "一次性密码", "登录码",
+        "OTP", "otp", "Otp", "code", "Code", "CODE", "PIN", "passcode", "verification"
+    };
+    size_t kw_pos = std::string::npos;
+    for (const char* kw : kKeywords) {
+        size_t p = text.find(kw);
+        if (p != std::string::npos && (kw_pos == std::string::npos || p < kw_pos)) {
+            kw_pos = p;
+        }
+    }
+    if (kw_pos == std::string::npos) return {};
+
+    std::string best;
+    size_t best_dist = std::string::npos;
+    size_t i = 0;
+    while (i < text.size()) {
+        if (!isdigit(static_cast<unsigned char>(text[i]))) {
+            ++i;
+            continue;
+        }
+        size_t start = i;
+        while (i < text.size() && isdigit(static_cast<unsigned char>(text[i]))) ++i;
+        size_t len = i - start;
+        if (len < 4 || len > 8) continue;
+        // 跳过形如 2026-12-03 或 2026/12/03 或 2026年 的年份数字
+        char prev = (start > 0) ? text[start - 1] : '\0';
+        char next = (i < text.size()) ? text[i] : '\0';
+        if (len == 4 && (prev == '-' || prev == '/' || next == '-' || next == '/')) continue;
+        if (len == 4 && text.compare(i, 3, "年") == 0) continue;
+        size_t dist = (start >= kw_pos) ? (start - kw_pos) : (kw_pos - start);
+        if (best.empty() || dist < best_dist) {
+            best = text.substr(start, len);
+            best_dist = dist;
+        }
+    }
+    return best;
 }
 
 static bool parse_push_channel_token(const std::string& value, uint8_t& channel)
@@ -1251,10 +1319,13 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
 {
     if (!channel_valid(channel)) return false;
 
-    std::string sender = sender_raw ? sender_raw : "";
+    std::string raw_sender = sender_raw ? sender_raw : "";
+    std::string slot_label;
+    std::string pure_sender;
+    std::string sender = notify ? raw_sender : normalize_slot_sender(raw_sender, slot_label, pure_sender);
     std::string text = text_raw ? text_raw : "";
     std::string timestamp = timestamp_raw ? timestamp_raw : "";
-    std::string receiver = notify ? std::string() : local_phone_number();
+    std::string receiver = notify ? std::string() : local_phone_number_for_sender(raw_sender);
     std::string sender_json = json_escape(sender);
     std::string text_json = json_escape(text);
     std::string ts_json = json_escape(timestamp);
@@ -1401,11 +1472,36 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
                     }
                 }
             }
-            body = notify
-                ? ("{\"chat_id\":\"" + json_escape(chat_id) + "\"" + thread_field + ",\"text\":\"" + title_json + "\\n" +
-                   text_json + time_line_json + "\"}")
-                : ("{\"chat_id\":\"" + json_escape(chat_id) + "\"" + thread_field + ",\"text\":\"短信通知\\n发送者: " +
-                   sender_json + receiver_line_json + "\\n内容: " + text_json + time_line_json + "\"}");
+            std::string tg_html;
+            if (notify) {
+                tg_html = "🔔 <b>" + html_escape(title) + "</b>\n"
+                          "<blockquote>" + html_escape(text) + "</blockquote>";
+                if (!timestamp.empty()) {
+                    tg_html += "\n🕒 时间：<code>" + html_escape(timestamp) + "</code>";
+                }
+            } else {
+                bool is_call = (pure_sender.rfind("来电:", 0) == 0);
+                std::string hdr_icon = is_call ? "📞" : "📩";
+                std::string hdr_kind = is_call ? "来电" : "短信";
+                std::string hdr_sender = is_call ? pure_sender.substr(strlen("来电:")) : pure_sender;
+                std::string hdr_title = slot_label.empty() ? (hdr_kind + "通知") : (slot_label + " " + hdr_kind);
+                tg_html = hdr_icon + " <b>" + html_escape(hdr_title) + "</b> · <code>" +
+                          html_escape(hdr_sender) + "</code>\n"
+                          "<blockquote>" + html_escape(text) + "</blockquote>";
+                std::string otp = is_call ? std::string() : extract_otp_code(text);
+                if (!otp.empty()) {
+                    tg_html += "\n🔑 验证码：<code>" + html_escape(otp) + "</code>";
+                }
+                if (!receiver.empty()) {
+                    tg_html += "\n📱 接收：<code>" + html_escape(receiver) + "</code>";
+                }
+                if (!timestamp.empty()) {
+                    tg_html += "\n🕒 时间：<code>" + html_escape(timestamp) + "</code>";
+                }
+            }
+            body = "{\"chat_id\":\"" + json_escape(chat_id) + "\"" + thread_field +
+                   ",\"parse_mode\":\"HTML\",\"disable_web_page_preview\":true,\"text\":\"" +
+                   json_escape(tg_html) + "\"}";
             break;
         }
         default:
@@ -1617,7 +1713,7 @@ static bool process_forward_one()
     if (!cfg.pushEnabled) mask = 0;
     // 本机号码只用于邮件正文；不走邮件时省掉一次模组状态查询(含互斥锁)
     const std::string receiver = (email_selected && cfg.emailEnabled && cfg.emailConfigured)
-                                     ? local_phone_number() : std::string();
+                                     ? local_phone_number_for_sender(job.sender) : std::string();
     bool email_queued = false;
     bool enqueue_failed = false;
     bool push_queue_busy = false;

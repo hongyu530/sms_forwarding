@@ -6,7 +6,9 @@
 #include <string.h>
 #include <time.h>
 
+#include <atomic>
 #include <string>
+#include <vector>
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -36,7 +38,7 @@ static constexpr int64_t CALL2_CLCC_DELAY_US = 800LL * 1000LL;
 
 struct OutSms2Job {
     char phone[40];
-    char text[280];
+    char text[320];
 };
 static QueueHandle_t s_out2_queue = nullptr;
 
@@ -469,25 +471,104 @@ static void flush_pending_sim1_call()
     notify_sim1_call(s_call2_number);
 }
 
+static bool is_valid_phone_number2(const std::string& phone)
+{
+    if (phone.size() < 3 || phone.size() > 20) return false;
+    for (size_t i = 0; i < phone.size(); ++i) {
+        char ch = phone[i];
+        if (i == 0 && ch == '+') continue;
+        if (!isdigit(static_cast<unsigned char>(ch))) return false;
+    }
+    return true;
+}
+
+static bool sms2_text_basic_gsm7(const std::string& text)
+{
+    for (unsigned char c : text) {
+        if (c == '\r' || c == '\n') continue;
+        if (c < 0x20 || c >= 0x7F || c == '`') return false;
+    }
+    return true;
+}
+
+static std::vector<std::string> sms2_split_parts(const std::string& text, bool gsm7, size_t per_part)
+{
+    std::vector<std::string> parts;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t units = 0;
+        size_t end = pos;
+        while (end < text.size()) {
+            unsigned char lead = static_cast<unsigned char>(text[end]);
+            size_t clen = (lead >= 0xF0) ? 4 : (lead >= 0xE0) ? 3 : (lead >= 0xC0) ? 2 : 1;
+            if (end + clen > text.size()) clen = text.size() - end;
+            size_t u = gsm7
+                ? ((clen == 1 && strchr("[]{}\\^~|", text[end])) ? 2 : 1)
+                : ((clen == 4) ? 2 : 1);
+            if (units + u > per_part) break;
+            units += u;
+            end += clen;
+        }
+        if (end == pos) break;
+        parts.push_back(text.substr(pos, end - pos));
+        pos = end;
+    }
+    return parts;
+}
+
 static void process_outgoing_queue2()
 {
     if (!s_out2_queue) return;
     OutSms2Job job;
     while (xQueueReceive(s_out2_queue, &job, 0) == pdTRUE) {
         IdfModemStatus st = idf_modem2_get_status();
+        std::string text(job.text);
         bool ok = false;
-        if (st.atReady && st.simState == "ready") {
-            int pdu_len = s_pdu2.encodePDU(job.phone, job.text, 0, 0, 0);
-            if (pdu_len > 0) {
-                std::string pdu_copy = s_pdu2.getSMS();
-                char cmgs[32];
-                snprintf(cmgs, sizeof(cmgs), "AT+CMGS=%d", pdu_len);
-                std::string resp;
-                ok = (idf_modem2_send_pdu(cmgs, pdu_copy.c_str(), 15000, resp) == ESP_OK);
+        size_t sent_parts = 0;
+        size_t total_parts = 0;
+        if (st.atReady && st.simState == "ready" && st.modemReady) {
+            std::string mode_resp;
+            if (idf_modem2_send_at("AT+CMGF=0", 3000, mode_resp) == ESP_OK) {
+                bool gsm7 = sms2_text_basic_gsm7(text);
+                std::vector<std::string> parts = sms2_split_parts(text, gsm7, gsm7 ? 160 : 70);
+                if (parts.size() > 1) parts = sms2_split_parts(text, gsm7, gsm7 ? 152 : 66);
+                total_parts = parts.size();
+                uint16_t csms = 0;
+                if (parts.size() > 1) {
+                    static std::atomic<uint16_t> s_csms2_ref{static_cast<uint16_t>(esp_timer_get_time() & 0x7FFF)};
+                    csms = s_csms2_ref.fetch_add(1, std::memory_order_relaxed);
+                    if (csms == 0) csms = s_csms2_ref.fetch_add(1, std::memory_order_relaxed);
+                }
+                ok = !parts.empty();
+                for (size_t i = 0; i < parts.size(); ++i) {
+                    s_pdu2.setSCAnumber();
+                    int pdu_len = s_pdu2.encodePDU(job.phone, parts[i].c_str(), csms,
+                                                 csms ? static_cast<uint8_t>(parts.size()) : 0,
+                                                 csms ? static_cast<uint8_t>(i + 1) : 0);
+                    if (pdu_len <= 0) {
+                        ok = false;
+                        break;
+                    }
+                    std::string pdu_copy(s_pdu2.getSMS(), strlen(s_pdu2.getSMS()));
+                    char cmgs[32];
+                    snprintf(cmgs, sizeof(cmgs), "AT+CMGS=%d", pdu_len);
+                    std::string resp;
+                    if (idf_modem2_send_pdu(cmgs, pdu_copy.c_str(), 25000, resp) != ESP_OK) {
+                        ok = false;
+                        break;
+                    }
+                    ++sent_parts;
+                    if (i + 1 < parts.size()) vTaskDelay(pdMS_TO_TICKS(300));
+                }
             }
         }
         idf_sent_add((std::string("[SIM1] ") + job.phone).c_str(), job.text, ok);
-        idf_logf("[SIM1] 发短信%s", ok ? "成功" : "失败");
+        if (total_parts > 1) {
+            idf_logf("[SIM1] 长短信发送%s (%u/%u 段)", ok ? "成功" : "失败",
+                     static_cast<unsigned>(sent_parts), static_cast<unsigned>(total_parts));
+        } else {
+            idf_logf("[SIM1] 发短信%s", ok ? "成功" : "失败");
+        }
     }
 }
 
@@ -558,15 +639,25 @@ esp_err_t idf_sms2_start(void)
     return ESP_OK;
 }
 
-esp_err_t idf_sms2_enqueue_outgoing(const std::string& phone, const std::string& text, std::string& message)
+esp_err_t idf_sms2_enqueue_outgoing(const std::string& phone_raw, const std::string& text_raw, std::string& message)
 {
     if (!idf_modem2_enabled() || !s_out2_queue) {
         message = "副模组未启用";
         return ESP_ERR_NOT_SUPPORTED;
     }
-    if (phone.empty() || text.empty() || phone.size() >= sizeof(OutSms2Job::phone) || text.size() >= sizeof(OutSms2Job::text)) {
-        message = "号码或内容长度无效";
+    std::string phone = idf_util_trim_copy(phone_raw);
+    std::string text = idf_util_trim_copy(text_raw);
+    if (!is_valid_phone_number2(phone)) {
+        message = "错误：目标号码非法（3-20 位数字，可带 + 前缀）";
         return ESP_ERR_INVALID_ARG;
+    }
+    if (text.empty()) {
+        message = "错误：请输入短信内容";
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (text.size() > 300 || text.size() >= sizeof(OutSms2Job::text)) {
+        message = "错误：短信内容超过 300 字符";
+        return ESP_ERR_INVALID_SIZE;
     }
     OutSms2Job job = {};
     strncpy(job.phone, phone.c_str(), sizeof(job.phone) - 1);

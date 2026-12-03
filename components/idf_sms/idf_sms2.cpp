@@ -18,6 +18,7 @@
 #include "idf_log.h"
 #include "idf_modem2.h"
 #include "idf_push.h"
+#include "idf_util.h"
 #include "pdulib.h"
 
 static const char* TAG = "idf_sms2";
@@ -151,11 +152,9 @@ static bool is_blacklisted_sender(const std::string& raw_sender)
 static std::string format_now_ts()
 {
     time_t now = time(nullptr);
-    struct tm tm_info;
-    if (now > 1700000000 && localtime_r(&now, &tm_info)) {
-        char buf[32];
-        strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm_info);
-        return std::string(buf);
+    if (now > 1700000000) {
+        std::string s = idf_util_format_epoch_local(static_cast<uint32_t>(now), idf_config_get_tz_offset());
+        if (!s.empty()) return s;
     }
     return "未同步时间";
 }

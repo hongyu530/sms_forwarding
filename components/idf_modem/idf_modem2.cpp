@@ -549,7 +549,12 @@ static void m2_poll_status_locked()
     bool sim_changed = false;
     bool iccid_verified = false;
     if (sim_state == "absent") {
-        if (!iccid.empty()) sim_changed = true;
+        if (!iccid.empty()) {
+            sim_changed = true;
+            // 热拔卡后标记需重配短信栈，下次插卡就绪时自动重发 CSMS/CMGF/CPMS/CNMI
+            s_m2_inited_modem = false;
+            idf_log_line("[SIM1] 检测到 SIM 卡移除");
+        }
         iccid.clear();
         imsi.clear();
         phone.clear();
@@ -568,6 +573,14 @@ static void m2_poll_status_locked()
                 sim_changed = true;
                 imsi.clear();
                 phone.clear();
+                if (!prev_iccid.empty()) {
+                    // 快速热插拔或 eSIM 切卡未经过 absent 态时，立即重申短信栈避免直推回落默认值
+                    m2_send_at_locked("AT+CSMS=1", 500, resp);
+                    m2_send_at_locked("AT+CMGF=0", 400, resp);
+                    m2_send_at_locked("AT+CPMS=\"ME\",\"ME\",\"ME\"", 500, resp);
+                    m2_send_at_locked("AT+CNMI=2,2,0,0,0", 400, resp);
+                    idf_log_line("[SIM1] 检测到热插拔/切卡，已重新配置短信收发栈");
+                }
             }
             iccid = cur_iccid;
         }

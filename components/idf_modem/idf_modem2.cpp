@@ -239,6 +239,7 @@ static bool s_m2_pdp_act_confirmed = false;
 static int s_m2_pdp_deact_attempts = 0;
 static bool s_m2_settings_applied = false;
 static int s_m2_cereg0_count = 0;
+static int s_m2_cereg3_count = 0;
 
 static esp_err_t m2_apply_settings_locked(bool data_enabled, bool roaming_enabled,
                                           const std::string& apn, const std::string& operator_plmn,
@@ -573,13 +574,36 @@ static void m2_poll_status_locked()
                 sim_changed = true;
                 imsi.clear();
                 phone.clear();
+                s_m2_cereg0_count = 0;
+                s_m2_cereg3_count = 0;
                 if (!prev_iccid.empty()) {
-                    // 快速热插拔或 eSIM 切卡未经过 absent 态时，立即重申短信栈避免直推回落默认值
-                    m2_send_at_locked("AT+CSMS=1", 500, resp);
-                    m2_send_at_locked("AT+CMGF=0", 400, resp);
-                    m2_send_at_locked("AT+CPMS=\"ME\",\"ME\",\"ME\"", 500, resp);
-                    m2_send_at_locked("AT+CNMI=2,2,0,0,0", 400, resp);
-                    idf_log_line("[SIM1] 检测到热插拔/切卡，已重新配置短信收发栈");
+                    // 热插拔/切卡时软重启模组以彻底清零旧卡 PLMN/承载状态，并在重启后重跑完整短信栈初始化
+                    idf_log_line("[SIM1] 检测到热插拔/切卡，执行模组软重启以重新搜网并初始化短信栈");
+                    if (m2_send_at_locked("AT+CFUN=1,1", 3000, resp) == ESP_OK) {
+                        s_m2_inited_modem = false;
+                        s_m2_settings_applied = false;
+                        if (xSemaphoreTake(s_m2_status_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+                            s_m2_status.iccid = cur_iccid;
+                            s_m2_status.imsi.clear();
+                            s_m2_status.phone.clear();
+                            s_m2_status.operatorName.clear();
+                            s_m2_status.modemReady = false;
+                            s_m2_status.ceregStat = 0;
+                            s_m2_status.phase = "rebooting";
+                            xSemaphoreGive(s_m2_status_mutex);
+                        }
+                        vTaskDelay(pdMS_TO_TICKS(3000));
+                        return;
+                    } else {
+                        m2_send_at_locked("AT+CSMS=1", 500, resp);
+                        m2_send_at_locked("AT+CMGF=0", 400, resp);
+                        m2_send_at_locked("AT+CPMS=\"ME\",\"ME\",\"ME\"", 500, resp);
+                        m2_send_at_locked("AT+CNMI=2,2,0,0,0", 400, resp);
+                        m2_send_at_locked("AT+CFUN=0", 3000, resp);
+                        vTaskDelay(pdMS_TO_TICKS(1000));
+                        m2_send_at_locked("AT+CFUN=1", 8000, resp);
+                        m2_send_at_locked("AT+COPS=0", 5000, resp);
+                    }
                 }
             }
             iccid = cur_iccid;
@@ -623,6 +647,7 @@ static void m2_poll_status_locked()
             }
             if (registered) {
                 s_m2_cereg0_count = 0;
+                s_m2_cereg3_count = 0;
                 if (!allow_data) {
                     s_m2_pdp_act_confirmed = false;
                     s_m2_pdp_deact_confirmed = true;
@@ -634,6 +659,7 @@ static void m2_poll_status_locked()
                     }
                 }
             } else if (cereg_valid && cereg == 0) {
+                s_m2_cereg3_count = 0;
                 ++s_m2_cereg0_count;
                 if (s_m2_cereg0_count == 2 || s_m2_cereg0_count == 12) {
                     std::string cfun_resp;
@@ -651,8 +677,20 @@ static void m2_poll_status_locked()
                         }
                     }
                 }
+            } else if (cereg_valid && cereg == 3) {
+                s_m2_cereg0_count = 0;
+                ++s_m2_cereg3_count;
+                if (s_m2_cereg3_count == 3 || s_m2_cereg3_count == 18) {
+                    idf_log_line("[SIM1] 持续注册被拒(cereg=3)，执行射频重搜(CFUN=0->1 / COPS=0)");
+                    std::string r_resp;
+                    m2_send_at_locked("AT+CFUN=0", 3000, r_resp);
+                    vTaskDelay(pdMS_TO_TICKS(1000));
+                    m2_send_at_locked("AT+CFUN=1", 8000, r_resp);
+                    m2_send_at_locked("AT+COPS=0", 5000, r_resp);
+                }
             } else {
                 s_m2_cereg0_count = 0;
+                s_m2_cereg3_count = 0;
             }
         }
     }

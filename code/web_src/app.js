@@ -577,7 +577,7 @@
       else if (type == 7) { hint.innerHTML = '自定义模板<br>使用 {sender} {receiver} {local_number} {message} {timestamp} 占位符'; custom.style.display='block'; }
       else if (type == 8) { hint.innerHTML = '飞书机器人<br>填写 Webhook 地址，签名验证需填 Secret'; extra.style.display='block'; document.getElementById('key1label'+idx).innerText='Secret（签名密钥，可选）'; document.getElementById('key1'+idx).placeholder='飞书签名密钥'; }
       else if (type == 9) { hint.innerHTML = 'Gotify<br>填写服务器地址 + 应用 Token'; extra.style.display='block'; document.getElementById('key1label'+idx).innerText='Token（应用 Token）'; document.getElementById('key1'+idx).placeholder='A...'; }
-      else if (type == 10) { hint.innerHTML = 'Telegram Bot<br>Chat ID（参数1）+ Bot Token（参数2）'; extra.style.display='block'; document.getElementById('key1label'+idx).innerText='Chat ID'; document.getElementById('key1'+idx).placeholder='123456789'; if(kg)kg.style.display='block'; document.getElementById('key2label'+idx).innerText='Bot Token'; document.getElementById('key2'+idx).placeholder='12345678:ABC...'; }
+      else if (type == 10) { hint.innerHTML = 'Telegram Bot<br>URL 默认 https://api.telegram.org（可改自建反代）；Chat ID 支持填 群ID/话题ID（如 -1001234567890/42）发到指定话题。'; extra.style.display='block'; document.getElementById('urllabel'+idx).innerText='Telegram API 地址（可选）'; var tgUrlEl=document.getElementById('url'+idx); tgUrlEl.placeholder='https://api.telegram.org'; if(!tgUrlEl.value.trim()) tgUrlEl.value='https://api.telegram.org'; document.getElementById('key1label'+idx).innerText='Chat ID（支持 /话题ID）'; document.getElementById('key1'+idx).placeholder='123456789 或 -1001234567890/42'; if(kg)kg.style.display='block'; document.getElementById('key2label'+idx).innerText='Bot Token'; document.getElementById('key2'+idx).placeholder='12345678:ABC...'; }
     }
     // ---- 推送通道：只显示已启用，其余由"添加推送通道"逐个展开 ----
     function setupChannels() {
@@ -684,6 +684,27 @@
       var modal = document.getElementById('smsModal');
       if (modal) modal.classList.remove('show');
     }
+    var m2Available = false;
+    function switchSimSettingsTab(slot) {
+      var isSim1 = (slot === 'sim1');
+      var f1 = document.getElementById('sim1FormEl'), f2 = document.getElementById('simFormEl');
+      var t1 = document.getElementById('simTab1'), t2 = document.getElementById('simTab2');
+      if (f1) f1.style.display = isSim1 ? '' : 'none';
+      if (f2) f2.style.display = isSim1 ? 'none' : '';
+      if (t1) { t1.classList.toggle('active', isSim1); t1.setAttribute('aria-selected', isSim1 ? 'true' : 'false'); }
+      if (t2) { t2.classList.toggle('active', !isSim1); t2.setAttribute('aria-selected', !isSim1 ? 'true' : 'false'); }
+    }
+    (function initSim1FormDirtyTracking() {
+      var f1 = document.getElementById('sim1FormEl');
+      if (!f1) return;
+      var markDirty = function(ev) { if (ev.target && ev.target.dataset) ev.target.dataset.dirty = '1'; };
+      f1.addEventListener('input', markDirty);
+      f1.addEventListener('change', markDirty);
+      f1.addEventListener('submit', function() {
+        var els = f1.querySelectorAll('input');
+        for (var i = 0; i < els.length; i++) delete els[i].dataset.dirty;
+      });
+    })();
     function saveSim1Phone() {
       var inp = document.getElementById('sim1PhoneIn'), r = document.getElementById('sim1PhoneRes');
       if (!inp || !r) return;
@@ -697,7 +718,7 @@
     function doCallFwd(action) {
       var r = document.getElementById('cfRes');
       if (!r) return;
-      var slot = (document.getElementById('cfSlot') || {}).value || 'sim2';
+      var slot = m2Available ? ((document.getElementById('cfSlot') || {}).value || 'sim2') : 'sim2';
       var reason = (document.getElementById('cfReason') || {}).value || '0';
       var num = ((document.getElementById('cfNum') || {}).value || '').trim();
       setResult(r, 'result-box result-loading', '正在与运营商通信...');
@@ -851,12 +872,13 @@
       if(atHistory[atHistory.length-1]!==cmd){atHistory.push(cmd);if(atHistory.length>30)atHistory.shift();}
       atHistPos=-1;atDraft='';
       btn.disabled=true;btn.textContent='...';
-      addLog(cmd,'user');inp.value='';
       var slotEl=document.getElementById('atSlot');
       var slot=slotEl?slotEl.value:'sim2';
+      addLog('['+slot.toUpperCase()+'] '+cmd,'user');inp.value='';
       csrfFetch('/at?cmd='+encodeURIComponent(cmd)+'&slot='+encodeURIComponent(slot), { method: 'POST', cache: 'no-store' }).then(jsonOrThrow).then(function(d){
-        addLog(d.message,d.success?'resp':'error');
-      }).catch(function(e){addLog('网络错误: '+e,'error')}).finally(function(){btn.disabled=false;btn.textContent='发送';});
+        var tag='['+slot.toUpperCase()+'] ';
+        addLog(tag+(d.message||''),d.success?'resp':'error');
+      }).catch(function(e){addLog('['+slot.toUpperCase()+'] 网络错误: '+e,'error')}).finally(function(){btn.disabled=false;btn.textContent='发送';});
     }
     function atQuick(cmd){
       var inp=document.getElementById('atCmd');if(!inp)return;
@@ -913,11 +935,16 @@
       var el = document.getElementById('logView');
       if (!el) return;
       var stick = logNearBottom(el);  // 用户上翻查看历史时，自动刷新不把滚动条拖回底部
-      if (!logLines.length) {
-        el.textContent = emptyText == null ? '(暂无日志)' : emptyText;
+      var lf = document.getElementById('logSlotFilter');
+      var fval = lf ? lf.value : '';
+      var lines = logLines;
+      if (fval === 'sim1') lines = logLines.filter(function(l){ return /\[SIM1|SIM1/.test(l); });
+      else if (fval === 'sim2') lines = logLines.filter(function(l){ return /\[SIM2|SIM2/.test(l); });
+      if (!lines.length) {
+        el.textContent = emptyText == null ? '(暂无匹配日志)' : emptyText;
       } else {
         // 先转义再拼接高亮 span，无注入风险
-        el.innerHTML = logLines.map(function(l) {
+        el.innerHTML = lines.map(function(l) {
           var cls = /失败|错误|超时|异常|error|fail/i.test(l) ? ' err'
                   : (/重试|警告|warn|降级|忽略/i.test(l) ? ' warn' : '');
           return '<span class="log-line' + cls + '">' + htmlEsc(l) + '</span>';
@@ -1386,7 +1413,7 @@
       var p = d && d.modemInitPhase;
       if (p === 'powering') return '模组上电中';
       if (p === 'at_ready') return 'AT已就绪';
-      if (p === 'registering') return '网络注册中';
+      if (p === 'registering') return (d && d.cellIp) ? '已注网' : '网络注册中';
       if (p === 'sim_locked') return 'SIM 已锁定';
       if (p === 'sampling') return '读取信息中';
       if (p === 'ready') return '已就绪';
@@ -1567,41 +1594,64 @@
         // SIM 卡信息
         ovSet('tOp', d.operator || (d.modemInitPhase === 'sampling' ? '读取中' : (d.identityFresh ? '未读到' : (d.modemReady ? '未刷新' : modemPhaseText(d))))); ovSet('tModem', modemPhaseText(d));
         ovSet('tCellIp', d.dataEnabled ? (d.cellIp || '获取中') : '— (未启用)');
-        ovSet('tPhone', d.phone || '--'); ovSet('tImei', pendingValue(d.imei, d.identityFresh, d)); ovSet('tIccid', pendingValue(d.iccid, d.identityFresh, d));
+        ovSet('tPhone', d.phone || '-- (可在网络设置页填写)'); ovSet('tImei', pendingValue(d.imei, d.identityFresh, d)); ovSet('tIccid', pendingValue(d.iccid, d.identityFresh, d));
         ovSet('tImsi', pendingValue(d.imsi, d.identityFresh, d)); ovSet('tApn', apnText(d));
         var m2Card = document.getElementById('m2Card');
         var m2Enabled = !!(d.modem2 && d.modem2.enabled);
+        m2Available = m2Enabled;
         var atSlotEl = document.getElementById('atSlot');
-        if (atSlotEl) atSlotEl.style.display = m2Enabled ? '' : 'none';
+        if (atSlotEl) { atSlotEl.style.display = m2Enabled ? '' : 'none'; if (!m2Enabled) atSlotEl.value = 'sim2'; }
         var smsSlotEl = document.getElementById('smsSlot');
-        if (smsSlotEl && smsSlotEl.parentElement) smsSlotEl.parentElement.style.display = m2Enabled ? '' : 'none';
+        if (smsSlotEl && smsSlotEl.parentElement) { smsSlotEl.parentElement.style.display = m2Enabled ? '' : 'none'; if (!m2Enabled) smsSlotEl.value = 'sim2'; }
+        var cfSlotEl = document.getElementById('cfSlot');
+        if (cfSlotEl && cfSlotEl.parentElement) { cfSlotEl.parentElement.style.display = m2Enabled ? '' : 'none'; if (!m2Enabled) cfSlotEl.value = 'sim2'; }
         var smsFilterEl = document.getElementById('smsSlotFilter');
         if (smsFilterEl) smsFilterEl.style.display = m2Enabled ? '' : 'none';
         var sim1PhoneCard = document.getElementById('sim1PhoneCard');
         if (sim1PhoneCard) sim1PhoneCard.style.display = m2Enabled ? '' : 'none';
-        var gSim1Row = document.getElementById('gSim1Row');
-        if (gSim1Row) gSim1Row.style.display = m2Enabled ? '' : 'none';
+        var gSim1Group = document.getElementById('gSim1Group');
+        if (gSim1Group) gSim1Group.style.display = m2Enabled ? '' : 'none';
+        var simTabs = document.getElementById('simSettingsTabs');
+        if (simTabs) simTabs.style.display = m2Enabled ? '' : 'none';
+        if (!m2Enabled) switchSimSettingsTab('sim2');
         if (m2Card && m2Enabled) {
           m2Card.style.display = '';
-          ovSet('m2Phone', d.modem2.phone || '-- (可在 SIM 页填写)');
+          var m2 = d.modem2;
+          ovSet('m2Phone', m2.phone || '-- (可在网络设置页填写)');
           var sim1In = document.getElementById('sim1PhoneIn');
-          if (sim1In && !sim1In.dataset.dirty && document.activeElement !== sim1In && !sim1In.value && d.modem2.phone) {
-            sim1In.value = d.modem2.phone;
+          if (sim1In && !sim1In.dataset.dirty && document.activeElement !== sim1In && !sim1In.value && m2.phone) {
+            sim1In.value = m2.phone;
           }
-          ovSet('m2Status', d.modem2.modemReady ? '已注网' : (d.modem2.atReady ? '在线 (reg=' + d.modem2.ceregStat + ')' : '离线'));
-          ovSet('m2Sim', d.modem2.simState || '--');
-          ovSet('m2Op', d.modem2.operator || '--');
-          var csqOk = (d.modem2.csq != null && d.modem2.csq !== 99 && d.modem2.csq >= 0);
-          var csqTxt = csqOk ? (d.modem2.csq + ' (' + (-113 + 2 * d.modem2.csq) + ' dBm)') : '无信号';
+          var s1Data = document.getElementById('sim1DataEnabledIn');
+          if (s1Data && !s1Data.dataset.dirty && document.activeElement !== s1Data) s1Data.checked = !!m2.dataEnabled;
+          var s1Roam = document.getElementById('sim1RoamingEnabledIn');
+          if (s1Roam && !s1Roam.dataset.dirty && document.activeElement !== s1Roam) s1Roam.checked = !!m2.roamingEnabled;
+          var s1Apn = document.getElementById('sim1ApnIn');
+          if (s1Apn && !s1Apn.dataset.dirty && document.activeElement !== s1Apn) s1Apn.value = m2.apn || '';
+          var s1Plmn = document.getElementById('sim1OperatorPlmnIn');
+          if (s1Plmn && !s1Plmn.dataset.dirty && document.activeElement !== s1Plmn) s1Plmn.value = m2.operatorPlmn || '';
+          var s1Phone = document.getElementById('sim1PhoneCfgIn');
+          if (s1Phone && !s1Phone.dataset.dirty && document.activeElement !== s1Phone && !s1Phone.value && m2.phone) {
+            s1Phone.value = m2.phone;
+          }
+          var m2StatusTxt = m2.modemReady ? '已注网' : (m2.atReady ? ('在线 (reg=' + m2.ceregStat + ')') : (m2.phase === 'unrecoverable' ? '离线 (串口无响应/查供电)' : '离线 (探测中)'));
+          ovSet('m2Status', m2StatusTxt);
+          ovSet('m2Sim', m2.simState || '--');
+          ovSet('m2Op', m2.operator || '--');
+          var csqOk = (m2.csq != null && m2.csq !== 99 && m2.csq >= 0);
+          var csqTxt = csqOk ? (m2.csq + ' (' + (-113 + 2 * m2.csq) + ' dBm)') : (!m2.atReady ? '串口离线' : '无信号');
           ovSet('m2Csq', csqTxt);
-          ovSet('m2Imei', d.modem2.imei || '--');
-          var g1 = document.getElementById('gSim1Csq');
-          if (g1) {
-            var pct = csqOk ? Math.min(100, Math.round(d.modem2.csq * 100 / 31)) : 0;
-            g1.style.width = pct + '%';
-            g1.className = 'fill ' + (pct >= 55 ? 'g' : (pct >= 30 ? 'y' : 'r'));
-          }
-          ovSet('gSim1CsqV', csqTxt);
+          ovSet('m2Imei', m2.imei || '--');
+          ovSet('m2Iccid', m2.iccid || '--');
+          ovSet('m2Imsi', m2.imsi || '--');
+          ovSet('m2Apn', m2.apn || '自动（运营商默认）');
+          var m2Pending = !m2.atReady ? '串口离线' : (!m2.modemReady ? '注册中' : '--');
+          var m2DetailPending = !m2.atReady ? '串口离线' : '注册后采样';
+          setGauge('gSim1Csq', m2.csq, 0, 31, csqOk ? (m2.csq + ' /31') : m2Pending, 8, 14);
+          setGauge('gSim1Rssi', csqOk ? (-113 + 2 * m2.csq) : null, -110, -50, csqOk ? ((-113 + 2 * m2.csq) + ' dBm') : m2Pending, -95, -75);
+          setGauge('gSim1Rsrp', m2.rsrp, -120, -70, (!m2.modemReady && (m2.rsrp == null || m2.rsrp >= 0)) ? m2DetailPending : fmtRsrp(m2.rsrp), -110, -100);
+          setGauge('gSim1Rsrq', m2.rsrq, -20, -3, (!m2.modemReady && (m2.rsrq == null || m2.rsrq === 999)) ? m2DetailPending : fmtDb(m2.rsrq), -15, -10);
+          setGauge('gSim1Sinr', m2.sinr, 0, 30, (!m2.modemReady && (m2.sinr == null || m2.sinr === 999)) ? m2DetailPending : fmtDb(m2.sinr), 0, 13);
         }
         var simLock = document.getElementById('simLockStatus');
         if (simLock) {
@@ -1794,11 +1844,17 @@
             right.appendChild(oc);
           }
           var chip = document.createElement('span'); chip.className = 'msg-chip';
+          var rawWho = sent ? (m.target || '(未知)') : (m.sender || '(未知)');
+          var isSim1Row = rawWho.indexOf('[SIM1') === 0;
+          var slotChip = document.createElement('span');
+          slotChip.className = 'msg-chip ' + (isSim1Row ? 'sim1' : 'sim2');
+          slotChip.textContent = isSim1Row ? 'SIM1' : 'SIM2';
+          right.appendChild(slotChip);
           if (sent) {
-            s.textContent = m.target || '(未知)';
+            s.textContent = rawWho;
             chip.textContent = m.ok ? '发送成功' : '发送失败'; chip.className += m.ok ? ' ok' : ' bad';
           } else {
-            s.textContent = m.sender || '(未知)';
+            s.textContent = rawWho;
             var st = inboxStatusInfo(m);
             chip.textContent = st.text; chip.className += st.cls;
           }
@@ -1884,8 +1940,18 @@
         };
       }
     }
+    function esimSelectedSlot() {
+      var sel = document.getElementById('esimSlotSelect');
+      return sel ? (sel.value || 'auto') : 'auto';
+    }
     function esimRender(d) {
       esimRenderInstall(d);
+      var slotBadge = document.getElementById('esimActiveSlotBadge');
+      if (slotBadge) {
+        var sNum = (d && d.slot === 1) ? 1 : 2;
+        slotBadge.className = 'msg-chip ' + (sNum === 1 ? 'sim1' : 'sim2');
+        slotBadge.textContent = sNum === 1 ? '当前: SIM1' : '当前: SIM2';
+      }
       var el = document.getElementById('esimEid'); if (el) el.textContent = d.eid || '未读取';
       el = document.getElementById('esimCount'); if (el) el.textContent = '共 ' + String(d.profileCount == null ? 0 : d.profileCount) + ' 个';
       el = document.getElementById('esimUpdated'); if (el) el.textContent = d.updatedLocal || '--';
@@ -1935,9 +2001,12 @@
         for (var bi = 0; bi < btns.length; bi++) btns[bi].disabled = true;
       }
     }
+    var esimStatusSeq = 0;
     function esimLoadStatus(polling) {
-      fetch('/esim?action=status&_=' + Date.now(), {cache:'no-store'}).then(jsonOrThrow).then(function(d) {
-        if (!panelActive('sim')) return;
+      var seq = ++esimStatusSeq;
+      var slot = esimSelectedSlot();
+      fetch('/esim?action=status&slot=' + encodeURIComponent(slot) + '&_=' + Date.now(), {cache:'no-store'}).then(jsonOrThrow).then(function(d) {
+        if (!panelActive('sim') || seq !== esimStatusSeq || slot !== esimSelectedSlot()) return;
         d = d || {};
         esimRender(d);
         // 仅在主动跟踪任务(polling)时弹 toast，被动打开面板不因历史已完成任务误弹旧消息
@@ -1957,7 +2026,9 @@
     }
     function esimStart(action, body) {
       showToast('正在提交 eSIM 任务…', 'loading');
-      csrfFetch('/esim?action=' + encodeURIComponent(action), {method:'POST', cache:'no-store', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:body || ''}).then(jsonOrThrow).then(function(d) {
+      var slotParam = 'slot=' + encodeURIComponent(esimSelectedSlot());
+      var fullBody = body ? (body + '&' + slotParam) : slotParam;
+      csrfFetch('/esim?action=' + encodeURIComponent(action), {method:'POST', cache:'no-store', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:fullBody}).then(jsonOrThrow).then(function(d) {
         if (d.success && d.queued) { showToast(d.message || 'eSIM 任务已排队', 'loading'); esimLoadStatus(true); }
         else { showToast(d.message || 'eSIM 任务启动失败', 'err'); }
       }).catch(function(e){ showToast('请求失败: ' + e, 'err'); });
@@ -1976,6 +2047,7 @@
         method: 'POST', cache: 'no-store',
         headers: {'Content-Type': 'application/x-www-form-urlencoded'},
         body: 'activationCode=' + encodeURIComponent(input.value.trim()) +
+          '&slot=' + encodeURIComponent(esimSelectedSlot()) +
           (compat && compat.checked ? '&es9CompatMode=1' : '')
       }).then(jsonOrThrow).then(function(d) {
         if (d.success && d.queued) {
@@ -2343,9 +2415,12 @@
       if (sa) sa.onclick = function() {
         closeMsgDrawer();
         openSmsModal();
+        var s = document.getElementById('smsSlot');
         var p = document.getElementById('smsPhone');
         var c = document.getElementById('smsContent');
-        if (p) p.value = m.target || '';
+        var rawTarget = m.target || '';
+        if (s) s.value = (m2Available && rawTarget.indexOf('[SIM1') === 0) ? 'sim1' : 'sim2';
+        if (p) p.value = rawTarget.replace(/^\[SIM[12][^\]]*\]\s*/, '');
         if (c) { c.value = m.text || ''; updateCount(c); }
       };
       drawer.classList.add('show');
@@ -2401,7 +2476,8 @@
         var when = document.getElementById('ohWhen');
         var code = document.getElementById('ohCode');
         if (!from || !text || !when || !code) return;
-        from.textContent = m.sender || '(未知)';
+        var rawSender = m.sender || '(未知)';
+        from.textContent = /^\[SIM[12]/.test(rawSender) ? rawSender : ('[SIM2] ' + rawSender);
         text.textContent = m.text || '';
         when.textContent = fmtEpoch(m.recv) + (m.fwd ? '　已处理' : '　待处理');
         if (otp) { code.textContent = otp; code.onclick = function(){ copyText(otp, code); }; code.style.display = ''; } else { code.style.display = 'none'; }

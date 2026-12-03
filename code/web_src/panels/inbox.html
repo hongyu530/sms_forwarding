@@ -5,7 +5,7 @@
             <button type="button" class="msg-tab active" id="tabRecv" onclick="smsTab('recv')">已接收<span class="tab-cnt" id="cntRecv"></span></button>
             <button type="button" class="msg-tab" id="tabSent" onclick="smsTab('sent')">已发送<span class="tab-cnt" id="cntSent"></span></button>
           </div>
-          <select id="smsSlotFilter" class="form-select" style="width:auto;max-width:110px;" onchange="renderMessages()"><option value="">全部卡槽</option><option value="sim2">SIM2 (主)</option><option value="sim1">SIM1 (副)</option></select>
+          <select id="smsSlotFilter" class="form-select" style="width:auto;max-width:110px;" onchange="renderMessages()"><option value="">全部卡槽</option><option value="sim1">SIM1 (主号)</option><option value="sim2">SIM2 (副号)</option></select>
           <input id="smsSearch" class="form-input msg-search" placeholder="搜索发件人或正文…" oninput="renderMessages()">
           <button class="btn btn-secondary btn-sm" onclick="loadMessages()">刷新</button>
           <button class="btn btn-primary btn-sm" onclick="openSmsModal()">发短信</button>

@@ -278,6 +278,12 @@ static void normalize_config(IdfConfig& c)
     limit_utf8_bytes(c.operatorPlmn, 16);
     limit_utf8_bytes(c.phoneNumber, 64);
     limit_utf8_bytes(c.sim1Phone, 64);
+    c.sim1Apn = idf_util_trim_copy(c.sim1Apn);
+    limit_utf8_bytes(c.sim1Apn, 48);
+    c.sim1OperatorPlmn = idf_util_trim_copy(c.sim1OperatorPlmn);
+    limit_utf8_bytes(c.sim1OperatorPlmn, 16);
+    c.sim1LastIccid = idf_normalize_iccid(c.sim1LastIccid);
+    c.sim2LastIccid = idf_normalize_iccid(c.sim2LastIccid);
 
     sanitize_sim_credentials(c);
 
@@ -610,6 +616,12 @@ esp_err_t idf_config_load(void)
         next.operatorPlmn = read_str(nvs, "opPlmn", "", 16);
         next.phoneNumber = read_str(nvs, "phoneNum", "", 64);
         next.sim1Phone = read_str(nvs, "sim1Phone", "", 64);
+        next.sim1DataEnabled = read_u8(nvs, "s1Data", 0) != 0;
+        next.sim1RoamingEnabled = read_u8(nvs, "s1Roam", 0) != 0;
+        next.sim1Apn = read_str(nvs, "s1Apn", "", 48);
+        next.sim1OperatorPlmn = read_str(nvs, "s1Plmn", "", 16);
+        next.sim1LastIccid = read_iccid(nvs, "s1Iccid");
+        next.sim2LastIccid = read_iccid(nvs, "s2Iccid");
         for (int i = 0; i < IDF_MAX_SIM_CREDENTIALS; ++i) {
             char key[20];
             IdfSimCredential& item = next.simCredentials[i];
@@ -760,6 +772,10 @@ std::string idf_config_export_text(bool full_export)
     append_kv(out, "operatorPlmn", c.operatorPlmn);
     append_kv(out, "phoneNumber", c.phoneNumber);
     append_kv(out, "sim1Phone", c.sim1Phone);
+    append_kv(out, "sim1DataEnabled", c.sim1DataEnabled ? "1" : "0");
+    append_kv(out, "sim1RoamingEnabled", c.sim1RoamingEnabled ? "1" : "0");
+    append_kv(out, "sim1Apn", c.sim1Apn);
+    append_kv(out, "sim1OperatorPlmn", c.sim1OperatorPlmn);
     for (int i = 0; i < IDF_MAX_SIM_CREDENTIALS; ++i) {
         char key[20];
         const IdfSimCredential& item = c.simCredentials[i];
@@ -896,6 +912,10 @@ static bool apply_import_key(IdfConfig& c, const std::string& key, const std::st
     if (key == "operatorPlmn") { c.operatorPlmn = value; return true; }
     if (key == "phoneNumber") { c.phoneNumber = value; return true; }
     if (key == "sim1Phone") { c.sim1Phone = value; return true; }
+    if (key == "sim1DataEnabled") { c.sim1DataEnabled = (value == "1" || value == "true"); return true; }
+    if (key == "sim1RoamingEnabled") { c.sim1RoamingEnabled = (value == "1" || value == "true"); return true; }
+    if (key == "sim1Apn") { c.sim1Apn = value; return true; }
+    if (key == "sim1OperatorPlmn") { c.sim1OperatorPlmn = value; return true; }
     if (key.rfind("sim", 0) == 0 && key.size() > 4 && isdigit(static_cast<unsigned char>(key[3]))) {
         int idx = key[3] - '0';
         if (idx < 0 || idx >= IDF_MAX_SIM_CREDENTIALS) return false;
@@ -1139,6 +1159,149 @@ esp_err_t idf_config_save_sim1_phone(const std::string& sim1_phone)
     return ESP_OK;
 }
 
+static esp_err_t begin_field_save(nvs_handle_t* out);
+static esp_err_t commit_field_save(nvs_handle_t nvs, esp_err_t err, const char* label);
+
+static bool is_valid_apn_chars(const std::string& apn)
+{
+    for (unsigned char c : apn) {
+        if (!(isalnum(c) || c == '.' || c == '-' || c == '_')) return false;
+    }
+    return true;
+}
+
+static bool is_valid_plmn_digits(const std::string& plmn)
+{
+    if (plmn.size() != 5 && plmn.size() != 6) return false;
+    for (unsigned char c : plmn) {
+        if (!isdigit(c)) return false;
+    }
+    return true;
+}
+
+esp_err_t idf_config_save_sim1_settings(bool data_enabled, bool roaming_enabled,
+                                        const std::string& apn, const std::string& operator_plmn,
+                                        const std::string& sim1_phone)
+{
+    std::string next_apn = idf_util_trim_copy(apn);
+    limit_utf8_bytes(next_apn, 48);
+    if (!next_apn.empty() && !is_valid_apn_chars(next_apn)) return ESP_ERR_INVALID_ARG;
+
+    std::string next_plmn = idf_util_trim_copy(operator_plmn);
+    limit_utf8_bytes(next_plmn, 16);
+    if (!next_plmn.empty() && !is_valid_plmn_digits(next_plmn)) return ESP_ERR_INVALID_ARG;
+
+    std::string next_phone = idf_util_trim_copy(sim1_phone);
+    limit_utf8_bytes(next_phone, 64);
+
+    nvs_handle_t nvs = 0;
+    esp_err_t err = begin_field_save(&nvs);
+    if (err != ESP_OK) return err;
+
+    err = nvs_set_u8(nvs, "s1Data", data_enabled ? 1 : 0);
+    if (err == ESP_OK) err = nvs_set_u8(nvs, "s1Roam", roaming_enabled ? 1 : 0);
+    if (err == ESP_OK) err = write_str(nvs, "s1Apn", next_apn);
+    if (err == ESP_OK) err = write_str(nvs, "s1Plmn", next_plmn);
+    if (err == ESP_OK) err = write_str(nvs, "sim1Phone", next_phone);
+    err = commit_field_save(nvs, err, "SIM1 蜂窝设置");
+    if (err == ESP_OK) {
+        xSemaphoreTake(s_config_mutex, portMAX_DELAY);
+        s_config.sim1DataEnabled = data_enabled;
+        s_config.sim1RoamingEnabled = roaming_enabled;
+        s_config.sim1Apn = next_apn;
+        s_config.sim1OperatorPlmn = next_plmn;
+        s_config.sim1Phone = next_phone;
+        xSemaphoreGive(s_config_mutex);
+    }
+    xSemaphoreGive(s_persist_mutex);
+    return err;
+}
+
+bool idf_config_sync_slot_iccid(int slot, const std::string& iccid)
+{
+    if (slot != 1 && slot != 2) return false;
+    const std::string canonical = idf_normalize_iccid(iccid);
+    if (canonical.empty()) return false;
+    if (ensure_config_mutex() != ESP_OK) return false;
+
+    // 稳态快路径：与当前已绑定 ICCID 一致时不碰 NVS
+    xSemaphoreTake(s_config_mutex, portMAX_DELAY);
+    bool already_bound = ((slot == 1) ? s_config.sim1LastIccid : s_config.sim2LastIccid) == canonical;
+    xSemaphoreGive(s_config_mutex);
+    if (already_bound) return false;
+
+    nvs_handle_t nvs = 0;
+    esp_err_t err = begin_field_save(&nvs);
+    if (err != ESP_OK) return false;
+
+    xSemaphoreTake(s_config_mutex, portMAX_DELAY);
+    std::string stored = (slot == 1) ? s_config.sim1LastIccid : s_config.sim2LastIccid;
+    xSemaphoreGive(s_config_mutex);
+
+    if (stored == canonical) {
+        nvs_close(nvs);
+        xSemaphoreGive(s_persist_mutex);
+        return false;
+    }
+
+    const bool is_swap = !stored.empty();
+    if (!is_swap) {
+        // 首次升级或恢复出厂后第一次读到有效卡号：仅绑定不清空现有配置
+        err = write_str(nvs, slot == 1 ? "s1Iccid" : "s2Iccid", canonical);
+        err = commit_field_save(nvs, err, slot == 1 ? "SIM1 卡槽绑定" : "SIM2 卡槽绑定");
+        if (err == ESP_OK) {
+            xSemaphoreTake(s_config_mutex, portMAX_DELAY);
+            if (slot == 1) s_config.sim1LastIccid = canonical;
+            else s_config.sim2LastIccid = canonical;
+            xSemaphoreGive(s_config_mutex);
+        }
+        xSemaphoreGive(s_persist_mutex);
+        return false;
+    }
+
+    // 检测到真实换卡或 eSIM Profile 切换：清空该槽位旧卡的手填号码/APN/指定 PLMN 并关闭蜂窝数据
+    if (slot == 1) {
+        err = nvs_set_u8(nvs, "s1Data", 0);
+        if (err == ESP_OK) err = write_str(nvs, "s1Apn", "");
+        if (err == ESP_OK) err = write_str(nvs, "s1Plmn", "");
+        if (err == ESP_OK) err = write_str(nvs, "sim1Phone", "");
+        if (err == ESP_OK) err = write_str(nvs, "s1Iccid", canonical);
+        err = commit_field_save(nvs, err, "SIM1 换卡重置");
+        if (err == ESP_OK) {
+            xSemaphoreTake(s_config_mutex, portMAX_DELAY);
+            s_config.sim1DataEnabled = false;
+            s_config.sim1Apn.clear();
+            s_config.sim1OperatorPlmn.clear();
+            s_config.sim1Phone.clear();
+            s_config.sim1LastIccid = canonical;
+            xSemaphoreGive(s_config_mutex);
+        }
+    } else {
+        err = nvs_set_u8(nvs, "dataEn", 0);
+        if (err == ESP_OK) err = write_str(nvs, "apn", "");
+        if (err == ESP_OK) err = write_str(nvs, "opPlmn", "");
+        if (err == ESP_OK) err = write_str(nvs, "phoneNum", "");
+        if (err == ESP_OK) err = write_str(nvs, "s2Iccid", canonical);
+        err = commit_field_save(nvs, err, "SIM2 换卡重置");
+        if (err == ESP_OK) {
+            xSemaphoreTake(s_config_mutex, portMAX_DELAY);
+            s_config.dataEnabled = false;
+            s_config.apn.clear();
+            s_config.operatorPlmn.clear();
+            s_config.phoneNumber.clear();
+            s_config.sim2LastIccid = canonical;
+            xSemaphoreGive(s_config_mutex);
+        }
+    }
+    xSemaphoreGive(s_persist_mutex);
+    if (err == ESP_OK) {
+        idf_logf("[%s] 检测到换卡(ICCID变化)，已自动清空旧卡 APN/运营商/手填号码并关闭蜂窝数据",
+                 slot == 1 ? "SIM1" : "SIM2");
+        return true;
+    }
+    return false;
+}
+
 // 历史 WiFi 全槽位落盘：槽位 0 写旧键(OTA 回滚兼容)，其余写 wifiNSsid/wifiNPass
 static esp_err_t write_wifi_networks(nvs_handle_t nvs, const IdfWifiNetwork nets[IDF_MAX_WIFI_NETWORKS])
 {
@@ -1262,6 +1425,12 @@ static esp_err_t save_config_to_nvs(const IdfConfig& c)
     if (err == ESP_OK) err = write_str(nvs, "opPlmn", c.operatorPlmn);
     if (err == ESP_OK) err = write_str(nvs, "phoneNum", c.phoneNumber);
     if (err == ESP_OK) err = write_str(nvs, "sim1Phone", c.sim1Phone);
+    if (err == ESP_OK) err = nvs_set_u8(nvs, "s1Data", c.sim1DataEnabled ? 1 : 0);
+    if (err == ESP_OK) err = nvs_set_u8(nvs, "s1Roam", c.sim1RoamingEnabled ? 1 : 0);
+    if (err == ESP_OK) err = write_str(nvs, "s1Apn", c.sim1Apn);
+    if (err == ESP_OK) err = write_str(nvs, "s1Plmn", c.sim1OperatorPlmn);
+    if (err == ESP_OK) err = write_str(nvs, "s1Iccid", c.sim1LastIccid);
+    if (err == ESP_OK) err = write_str(nvs, "s2Iccid", c.sim2LastIccid);
     if (err == ESP_OK) err = write_sim_credentials(nvs, c.simCredentials);
     if (err == ESP_OK) err = write_push_channels(nvs, c.pushChannels);
     if (err == ESP_OK) err = write_sched_tasks(nvs, c.schedTasks);
@@ -1286,6 +1455,24 @@ static void merge_runtime_markers(IdfConfig& next, const IdfConfig& base)
     for (int i = 0; i < IDF_MAX_SCHED_TASKS; ++i) {
         if (next.schedTasks[i].lastRun == base.schedTasks[i].lastRun) {
             next.schedTasks[i].lastRun = s_config.schedTasks[i].lastRun;
+        }
+    }
+    if (next.sim1LastIccid == base.sim1LastIccid && s_config.sim1LastIccid != base.sim1LastIccid) {
+        next.sim1LastIccid = s_config.sim1LastIccid;
+        if (!base.sim1LastIccid.empty()) {
+            if (next.sim1DataEnabled == base.sim1DataEnabled) next.sim1DataEnabled = s_config.sim1DataEnabled;
+            if (next.sim1Apn == base.sim1Apn) next.sim1Apn = s_config.sim1Apn;
+            if (next.sim1OperatorPlmn == base.sim1OperatorPlmn) next.sim1OperatorPlmn = s_config.sim1OperatorPlmn;
+            if (next.sim1Phone == base.sim1Phone) next.sim1Phone = s_config.sim1Phone;
+        }
+    }
+    if (next.sim2LastIccid == base.sim2LastIccid && s_config.sim2LastIccid != base.sim2LastIccid) {
+        next.sim2LastIccid = s_config.sim2LastIccid;
+        if (!base.sim2LastIccid.empty()) {
+            if (next.dataEnabled == base.dataEnabled) next.dataEnabled = s_config.dataEnabled;
+            if (next.apn == base.apn) next.apn = s_config.apn;
+            if (next.operatorPlmn == base.operatorPlmn) next.operatorPlmn = s_config.operatorPlmn;
+            if (next.phoneNumber == base.phoneNumber) next.phoneNumber = s_config.phoneNumber;
         }
     }
     xSemaphoreGive(s_config_mutex);
@@ -1954,6 +2141,10 @@ IdfConfigStatusView idf_config_get_status_view(void)
     view.adminPhone = s_config.adminPhone;
     view.phoneNumber = s_config.phoneNumber;
     view.sim1Phone = s_config.sim1Phone;
+    view.sim1DataEnabled = s_config.sim1DataEnabled;
+    view.sim1RoamingEnabled = s_config.sim1RoamingEnabled;
+    view.sim1Apn = s_config.sim1Apn;
+    view.sim1OperatorPlmn = s_config.sim1OperatorPlmn;
     view.apn = s_config.apn;
     // 一次持锁取齐 /status 所需派生值：既省两次锁往返，也保证同一快照内自洽
     view.emailConfigured = email_configured_locked();
@@ -1994,6 +2185,10 @@ IdfConfigWebView idf_config_get_web_view(void)
     view.apn = s_config.apn;
     view.phoneNumber = s_config.phoneNumber;
     view.sim1Phone = s_config.sim1Phone;
+    view.sim1DataEnabled = s_config.sim1DataEnabled;
+    view.sim1RoamingEnabled = s_config.sim1RoamingEnabled;
+    view.sim1Apn = s_config.sim1Apn;
+    view.sim1OperatorPlmn = s_config.sim1OperatorPlmn;
     view.operatorPlmn = s_config.operatorPlmn;
     view.kaProfile = s_config.kaProfile;
     view.netLedEnabled = s_config.netLedEnabled;

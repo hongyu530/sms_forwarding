@@ -113,6 +113,12 @@ struct IdfConfig {
     std::string operatorPlmn;
     std::string phoneNumber;
     std::string sim1Phone;
+    bool sim1DataEnabled = false;
+    bool sim1RoamingEnabled = false;
+    std::string sim1Apn;
+    std::string sim1OperatorPlmn;
+    std::string sim1LastIccid;
+    std::string sim2LastIccid;
     IdfSimCredential simCredentials[IDF_MAX_SIM_CREDENTIALS];
 
     IdfPushChannel pushChannels[IDF_MAX_PUSH_CHANNELS];
@@ -158,6 +164,13 @@ esp_err_t idf_config_save_sim(bool data_enabled, bool roaming_enabled, const std
                               const std::string& operator_plmn, const std::string& phone_number,
                               const IdfSimCredential credentials[IDF_MAX_SIM_CREDENTIALS]);
 esp_err_t idf_config_save_sim1_phone(const std::string& sim1_phone);
+esp_err_t idf_config_save_sim1_settings(bool data_enabled, bool roaming_enabled,
+                                        const std::string& apn, const std::string& operator_plmn,
+                                        const std::string& sim1_phone);
+// 按卡槽绑定最近一次识别到的有效 ICCID（slot 1=SIM1 副模组，slot 2=SIM2 主模组）。
+// 首次记录仅绑定不清空；检测到真实换卡/切 Profile(旧值非空且与新值不同)时，
+// 自动清空该槽位旧卡的手填号码/APN/指定运营商并关闭蜂窝数据，写回 NVS 并返回 true。
+bool idf_config_sync_slot_iccid(int slot, const std::string& iccid);
 esp_err_t idf_config_record_sim_unlock_result(const std::string& iccid, bool puk, bool success);
 std::string idf_config_export_text(bool full_export);
 esp_err_t idf_config_import_text(const std::string& text, int* applied_count);
@@ -179,6 +192,10 @@ struct IdfConfigStatusView {
     std::string adminPhone;
     std::string phoneNumber;
     std::string sim1Phone;
+    bool sim1DataEnabled = false;
+    bool sim1RoamingEnabled = false;
+    std::string sim1Apn;
+    std::string sim1OperatorPlmn;
     std::string apn;
 };
 
@@ -229,6 +246,10 @@ struct IdfConfigWebView {
     std::string apn;
     std::string phoneNumber;
     std::string sim1Phone;
+    bool sim1DataEnabled = false;
+    bool sim1RoamingEnabled = false;
+    std::string sim1Apn;
+    std::string sim1OperatorPlmn;
     std::string operatorPlmn;
     std::string kaProfile;
     bool netLedEnabled = true;

@@ -54,4 +54,13 @@ menu "SMS Forwarder 硬件引脚配置"
         default 7 if IDF_TARGET_ESP32C3
         default 7
 
+    config SMS_MODEM2_EN_PIN
+        int "第二路 4G 模组使能/开机控制引脚 (EN / PWR_ON)"
+        depends on SMS_MODEM2_ENABLE
+        default 10 if IDF_TARGET_ESP32C3
+        default -1
+        help
+            控制第二路 ML307A 模组 (SIM1) PWR_ON/OFF 的 GPIO 编号，-1 表示禁用。
+            双 4G 开发板 (WiFi+双4G v1.0) 为 GPIO10。
+
 endmenu

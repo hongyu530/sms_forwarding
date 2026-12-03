@@ -662,10 +662,23 @@ static bool http_transport_available()
     return sim.dataEnabled && idf_modem_get_status().modemReady;
 }
 
+static esp_err_t http_capture_event(esp_http_client_event_t* evt)
+{
+    if (evt->event_id == HTTP_EVENT_ON_DATA && evt->user_data && evt->data && evt->data_len > 0) {
+        std::string* out = static_cast<std::string*>(evt->user_data);
+        if (out->size() < 512) {
+            size_t take = std::min<size_t>(evt->data_len, 512 - out->size());
+            out->append(static_cast<const char*>(evt->data), take);
+        }
+    }
+    return ESP_OK;
+}
+
 static esp_err_t http_request(const std::string& url, const char* method,
                               const char* content_type, const std::string& body,
-                              int& status_code)
+                              int& status_code, std::string* resp_body_out = nullptr)
 {
+    if (resp_body_out) resp_body_out->clear();
     if (!idf_wifi_get_status().staConnected) {
         const IdfSimSettingsView sim = idf_config_get_sim_settings_view();
         IdfCellularHttpConfig cfg;
@@ -674,6 +687,7 @@ static esp_err_t http_request(const std::string& url, const char* method,
         IdfCellularHttpResult result;
         esp_err_t err = idf_modem_cellular_http_request(url, method, content_type, body, cfg, result);
         status_code = result.httpStatus;
+        if (resp_body_out) *resp_body_out = result.bodyPreview;
         return err;
     }
 
@@ -682,6 +696,10 @@ static esp_err_t http_request(const std::string& url, const char* method,
     cfg.timeout_ms = HTTP_TIMEOUT_MS;
     cfg.crt_bundle_attach = esp_crt_bundle_attach;
     cfg.keep_alive_enable = false;
+    if (resp_body_out) {
+        cfg.event_handler = http_capture_event;
+        cfg.user_data = resp_body_out;
+    }
     // 默认 TX 缓冲 512B 放不下长短信的 GET 请求行(百分号编码后可达 1.4KB+)。
     size_t tx_need = url.size() + 512;
     cfg.buffer_size_tx = static_cast<int>(tx_need < 2048 ? 2048 : tx_need);
@@ -1174,9 +1192,62 @@ static bool send_smtp_email(const IdfEmailSettingsView& cfg, const std::string& 
     return ok;
 }
 
+static bool json_int_field_equals(const std::string& json, const char* key, int expected, bool required = true)
+{
+    std::string needle = std::string("\"") + key + "\"";
+    size_t p = json.find(needle);
+    if (p == std::string::npos) return !required;
+    p = json.find(':', p + needle.size());
+    if (p == std::string::npos) return false;
+    ++p;
+    while (p < json.size() && (json[p] == ' ' || json[p] == '\t')) ++p;
+    if (p >= json.size() || (!isdigit(static_cast<unsigned char>(json[p])) && json[p] != '-')) return false;
+    return atoi(json.c_str() + p) == expected;
+}
+
+static bool provider_response_ok(int type, const std::string& resp, bool body_captured, std::string& reason)
+{
+    if (!body_captured) return true;
+    switch (type) {
+        case PUSH_TYPE_TELEGRAM:
+            if (resp.find("\"ok\":true") == std::string::npos && resp.find("\"ok\": true") == std::string::npos) {
+                reason = "Telegram API 未返回 ok=true";
+                return false;
+            }
+            return true;
+        case PUSH_TYPE_DINGTALK:
+            if (!json_int_field_equals(resp, "errcode", 0, true)) {
+                reason = "钉钉返回 errcode 非 0";
+                return false;
+            }
+            return true;
+        case PUSH_TYPE_FEISHU:
+            if (!json_int_field_equals(resp, "code", 0, false) || !json_int_field_equals(resp, "StatusCode", 0, false) ||
+                (resp.find("\"code\"") == std::string::npos && resp.find("\"StatusCode\"") == std::string::npos)) {
+                reason = "飞书未返回成功状态码";
+                return false;
+            }
+            return true;
+        case PUSH_TYPE_PUSHPLUS:
+            if (!json_int_field_equals(resp, "code", 200, true)) {
+                reason = "PushPlus 返回非 200";
+                return false;
+            }
+            return true;
+        case PUSH_TYPE_SERVERCHAN:
+            if (!json_int_field_equals(resp, "code", 0, true)) {
+                reason = "Server酱返回错误码";
+                return false;
+            }
+            return true;
+        default:
+            return true;
+    }
+}
+
 static bool send_to_channel(const IdfPushChannel& channel, const char* sender_raw,
                             const char* text_raw, const char* timestamp_raw,
-                            bool notify = false)
+                            bool notify = false, std::string* reason_out = nullptr)
 {
     if (!channel_valid(channel)) return false;
 
@@ -1313,10 +1384,27 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
             std::string base = channel.url.empty() ? "https://api.telegram.org" : channel.url;
             while (!base.empty() && base.back() == '/') base.pop_back();
             url = base + "/bot" + channel.key2 + "/sendMessage";
+            std::string chat_id = idf_util_trim_copy(channel.key1);
+            std::string thread_field;
+            size_t sep = chat_id.find_first_of("/:#");
+            if (sep != std::string::npos) {
+                std::string raw_tid = idf_util_trim_copy(chat_id.substr(sep + 1));
+                chat_id = idf_util_trim_copy(chat_id.substr(0, sep));
+                bool tid_ok = !raw_tid.empty() && raw_tid.size() <= 18;
+                for (unsigned char ch : raw_tid) {
+                    if (!isdigit(ch)) { tid_ok = false; break; }
+                }
+                if (tid_ok) {
+                    size_t nz = raw_tid.find_first_not_of('0');
+                    if (nz != std::string::npos) {
+                        thread_field = ",\"message_thread_id\":" + raw_tid.substr(nz);
+                    }
+                }
+            }
             body = notify
-                ? ("{\"chat_id\":\"" + json_escape(channel.key1) + "\",\"text\":\"" + title_json + "\\n" +
+                ? ("{\"chat_id\":\"" + json_escape(chat_id) + "\"" + thread_field + ",\"text\":\"" + title_json + "\\n" +
                    text_json + time_line_json + "\"}")
-                : ("{\"chat_id\":\"" + json_escape(channel.key1) + "\",\"text\":\"短信通知\\n发送者: " +
+                : ("{\"chat_id\":\"" + json_escape(chat_id) + "\"" + thread_field + ",\"text\":\"短信通知\\n发送者: " +
                    sender_json + receiver_line_json + "\\n内容: " + text_json + time_line_json + "\"}");
             break;
         }
@@ -1326,11 +1414,24 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
 
     std::string name = channel.name.empty() ? ("通道" + std::to_string(channel.type)) : channel.name;
     int code = 0;
-    esp_err_t err = http_request(url, method, content_type, body, code);
-    bool ok = (err == ESP_OK && code >= 200 && code < 300);
+    std::string resp_body;
+    esp_err_t err = http_request(url, method, content_type, body, code, &resp_body);
+    bool http_ok = (err == ESP_OK && code >= 200 && code < 300);
+    std::string biz_reason;
+    bool ok = http_ok && provider_response_ok(channel.type, resp_body, !resp_body.empty(), biz_reason);
+    if (!ok && reason_out) {
+        if (err != ESP_OK) *reason_out = std::string("传输失败 (") + esp_err_to_name(err) + ")";
+        else if (!http_ok) *reason_out = "HTTP " + std::to_string(code);
+        else *reason_out = biz_reason;
+    }
     // 发送中+响应码两行合并为一行结果，降噪同时保留通道名与成败
-    if (err == ESP_OK) idf_logf("%s 推送%s (HTTP %d)", name.c_str(), ok ? "成功" : "失败", code);
-    else idf_logf("%s 推送失败: %s", name.c_str(), esp_err_to_name(err));
+    if (err == ESP_OK && http_ok && !ok) {
+        idf_logf("%s 推送被平台拒绝 (HTTP %d: %s)", name.c_str(), code, biz_reason.c_str());
+    } else if (err == ESP_OK) {
+        idf_logf("%s 推送%s (HTTP %d)", name.c_str(), ok ? "成功" : "失败", code);
+    } else {
+        idf_logf("%s 推送失败: %s", name.c_str(), esp_err_to_name(err));
+    }
     return ok;
 }
 
@@ -1497,7 +1598,12 @@ static bool process_forward_one()
     }
 
     const IdfPushForwardView cfg = idf_config_get_push_forward_view();
-    IdfForwardRuleDecision fd = idf_push_eval_forward_rules(cfg.forwardRules, job.sender, job.text);
+    std::string raw_sender = job.sender;
+    if (raw_sender.rfind("[SIM1", 0) == 0 || raw_sender.rfind("[SIM2", 0) == 0) {
+        size_t close_pos = raw_sender.find("] ");
+        if (close_pos != std::string::npos) raw_sender.erase(0, close_pos + 2);
+    }
+    IdfForwardRuleDecision fd = idf_push_eval_forward_rules(cfg.forwardRules, raw_sender, job.text);
     if (fd.matched && fd.drop) {
         idf_logf("转发规则 %d 命中：丢弃短信 id=%u", fd.ruleIndex,
                  static_cast<unsigned>(job.inboxId));
@@ -1612,10 +1718,36 @@ static bool low_heap_defer()
     return true;
 }
 
+static bool waiting_for_sntp_grace(bool sta_connected)
+{
+    static int64_t s_wait_start_us = 0;
+    static bool s_grace_expired_logged = false;
+    if (!sta_connected || time(nullptr) >= 1700000000) {
+        s_wait_start_us = 0;
+        s_grace_expired_logged = false;
+        return false;
+    }
+    int64_t now_us = esp_timer_get_time();
+    if (s_wait_start_us == 0) s_wait_start_us = now_us;
+    if ((now_us - s_wait_start_us) < 30LL * 1000LL * 1000LL) {
+        return true;
+    }
+    if (!s_grace_expired_logged) {
+        s_grace_expired_logged = true;
+        idf_log_line("NTP 30 秒未同步，放行待发推送与邮件队列");
+    }
+    return false;
+}
+
 static bool process_push_one()
 {
     if (!http_transport_available()) return false;
-    if (idf_wifi_get_status().staConnected && low_heap_defer()) return false;
+    bool sta_ok = idf_wifi_get_status().staConnected;
+    if (sta_ok && low_heap_defer()) return false;
+    // TLS 证书校验依赖有效系统时钟：NTP 未同步前最多暂缓 30 秒，超时后放行避免永久阻塞
+    if (waiting_for_sntp_grace(sta_ok)) {
+        return false;
+    }
     int picked = -1;
     PushJob job;
     int64_t now = esp_timer_get_time();
@@ -1686,6 +1818,7 @@ static bool process_push_one()
 static bool process_email_one()
 {
     if (!idf_wifi_get_status().staConnected) return false;
+    if (waiting_for_sntp_grace(true)) return false;
 
     IdfEmailSettingsView cfg = idf_config_get_email_settings_view();
     ensure_init();
@@ -1794,10 +1927,11 @@ static bool process_test_one()
     } else {
         s_busy.store(true, std::memory_order_relaxed);
         std::string ts = format_local_time(cfg.tzOffsetMin);
+        std::string fail_reason;
         ok = send_to_channel(channel, "测试", "这是一条来自 SMS Forwarder 的测试推送",
-                             ts.empty() ? "时间未同步" : ts.c_str());
+                             ts.empty() ? "时间未同步" : ts.c_str(), false, &fail_reason);
         s_busy.store(false, std::memory_order_relaxed);
-        result = ok ? "测试推送已发送" : "测试推送失败，请查看日志";
+        result = ok ? "测试推送已发送" : (fail_reason.empty() ? "测试推送失败，请查看日志" : ("测试推送失败：" + fail_reason));
     }
 
     if (s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {

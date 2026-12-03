@@ -1,16 +1,33 @@
 <div class="panel active" id="panel-overview" role="region" aria-label="系统概览">
-      <!-- 信号量表(签名) -->
+      <!-- 信号量表(分组独立展示：SIM1 主号 / SIM2 副号 / WiFi) -->
       <div class="card sig-card" style="margin-bottom:14px">
-          <div class="card-header">信号 SIGNAL<span id="ovRefresh" style="margin-left:auto;color:var(--faint);font-size:10.5px;font-family:var(--mono);font-weight:400;">设备 --</span><button type="button" class="btn btn-secondary btn-sm" style="margin-left:10px;" id="modemRefreshButton" onclick="refreshModemInfo(this)">刷新模组信息</button></div>
+          <div class="card-header"><span>信号 SIGNAL</span><span class="sig-head-actions"><span id="ovRefresh" style="color:var(--faint);font-size:10.5px;font-family:var(--mono);font-weight:400;">设备 --</span><button type="button" class="btn btn-secondary btn-sm" id="modemRefreshButton" onclick="refreshModemInfo(this)">刷新模组信息</button></span></div>
         <div class="card-body">
           <div id="modemSampleResult" class="help-text" role="status" aria-live="polite"></div>
-          <div class="gauge"><span class="gl">CSQ</span><span class="track"><i class="tk" style="left:26%"></i><i class="tk" style="left:45%"></i><span class="fill" id="gCsq"></span></span><span class="gv" id="gCsqV">--</span></div>
-          <div class="gauge"><span class="gl">RSSI</span><span class="track"><i class="tk" style="left:25%"></i><i class="tk" style="left:58%"></i><span class="fill" id="gRssi"></span></span><span class="gv" id="gRssiV">--</span></div>
-          <div class="gauge"><span class="gl">RSRP</span><span class="track"><i class="tk" style="left:20%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gRsrp"></span></span><span class="gv" id="gRsrpV">--</span></div>
-          <div class="gauge"><span class="gl">RSRQ</span><span class="track"><i class="tk" style="left:29%"></i><i class="tk" style="left:59%"></i><span class="fill" id="gRsrq"></span></span><span class="gv" id="gRsrqV">--</span></div>
-          <div class="gauge"><span class="gl">SINR</span><span class="track"><i class="tk" style="left:33%"></i><i class="tk" style="left:60%"></i><span class="fill" id="gSinr"></span></span><span class="gv" id="gSinrV">--</span></div>
-          <div class="gauge" id="gSim1Row" style="display:none"><span class="gl">SIM1</span><span class="track"><i class="tk" style="left:26%"></i><i class="tk" style="left:45%"></i><span class="fill" id="gSim1Csq"></span></span><span class="gv" id="gSim1CsqV">--</span></div>
-          <div class="gauge"><span class="gl">WiFi</span><span class="track"><i class="tk" style="left:30%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gWifi"></span></span><span class="gv" id="gWifiV">--</span></div>
+          <div class="sig-groups">
+            <div class="sig-group" id="gSim1Group">
+              <div class="sig-group-title"><span class="msg-chip sim1">SIM1 主号</span> LTE 指标</div>
+              <div id="gSim1Row">
+                <div class="gauge"><span class="gl">SIM1 CSQ</span><span class="track"><i class="tk" style="left:26%"></i><i class="tk" style="left:45%"></i><span class="fill" id="gSim1Csq"></span></span><span class="gv" id="gSim1CsqV">--</span></div>
+                <div class="gauge"><span class="gl">SIM1 RSSI</span><span class="track"><i class="tk" style="left:25%"></i><i class="tk" style="left:58%"></i><span class="fill" id="gSim1Rssi"></span></span><span class="gv" id="gSim1RssiV">--</span></div>
+                <div class="gauge"><span class="gl">SIM1 RSRP</span><span class="track"><i class="tk" style="left:20%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gSim1Rsrp"></span></span><span class="gv" id="gSim1RsrpV">--</span></div>
+                <div class="gauge"><span class="gl">SIM1 RSRQ</span><span class="track"><i class="tk" style="left:29%"></i><i class="tk" style="left:59%"></i><span class="fill" id="gSim1Rsrq"></span></span><span class="gv" id="gSim1RsrqV">--</span></div>
+                <div class="gauge"><span class="gl">SIM1 SINR</span><span class="track"><i class="tk" style="left:33%"></i><i class="tk" style="left:60%"></i><span class="fill" id="gSim1Sinr"></span></span><span class="gv" id="gSim1SinrV">--</span></div>
+              </div>
+            </div>
+            <div class="sig-group">
+              <div class="sig-group-title"><span class="msg-chip sim2">SIM2 副号</span> LTE 指标</div>
+              <div class="gauge"><span class="gl">SIM2 CSQ</span><span class="track"><i class="tk" style="left:26%"></i><i class="tk" style="left:45%"></i><span class="fill" id="gCsq"></span></span><span class="gv" id="gCsqV">--</span></div>
+              <div class="gauge"><span class="gl">SIM2 RSSI</span><span class="track"><i class="tk" style="left:25%"></i><i class="tk" style="left:58%"></i><span class="fill" id="gRssi"></span></span><span class="gv" id="gRssiV">--</span></div>
+              <div class="gauge"><span class="gl">SIM2 RSRP</span><span class="track"><i class="tk" style="left:20%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gRsrp"></span></span><span class="gv" id="gRsrpV">--</span></div>
+              <div class="gauge"><span class="gl">SIM2 RSRQ</span><span class="track"><i class="tk" style="left:29%"></i><i class="tk" style="left:59%"></i><span class="fill" id="gRsrq"></span></span><span class="gv" id="gRsrqV">--</span></div>
+              <div class="gauge"><span class="gl">SIM2 SINR</span><span class="track"><i class="tk" style="left:33%"></i><i class="tk" style="left:60%"></i><span class="fill" id="gSinr"></span></span><span class="gv" id="gSinrV">--</span></div>
+            </div>
+            <div class="sig-group sig-group-wifi">
+              <div class="sig-group-title"><span class="msg-chip">WiFi</span> 无线连接</div>
+              <div class="gauge"><span class="gl">WiFi</span><span class="track"><i class="tk" style="left:30%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gWifi"></span></span><span class="gv" id="gWifiV">--</span></div>
+            </div>
+          </div>
         </div>
       </div>
       <!-- KPI 指标条 -->
@@ -31,9 +48,40 @@
           <div class="otpcode" id="ohCode"></div>
         </div>
       </div>
-      <!-- 详情：两列流动布局。左列首位=转发与系统 -->
+      <!-- 详情：两列流动布局。左列首位=双卡信息(SIM1 -> SIM2) -> 转发与系统 -->
       <div class="card-grid">
       <div>
+        <div class="card" id="m2Card" style="display:none;margin-bottom:14px;">
+          <div class="card-header">SIM1 卡信息 (主号 · 下方卡槽)<span class="msg-chip sim1" style="margin-left:auto;">SIM1 主号</span></div>
+          <div class="card-body">
+            <table class="info-table">
+              <tr><td>本机号码/备注</td><td id="m2Phone">--</td></tr>
+              <tr><td>运营商</td><td id="m2Op">--</td></tr>
+              <tr><td>模组状态</td><td id="m2Status">--</td></tr>
+              <tr><td>SIM 状态</td><td id="m2Sim">--</td></tr>
+              <tr><td>信号 (CSQ)</td><td id="m2Csq">--</td></tr>
+              <tr><td>IMEI</td><td id="m2Imei">--</td></tr>
+              <tr><td>ICCID</td><td id="m2Iccid">--</td></tr>
+              <tr><td>IMSI</td><td id="m2Imsi">--</td></tr>
+              <tr><td>APN</td><td id="m2Apn">--</td></tr>
+            </table>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-header">SIM2 卡信息 (副号 · 上方卡槽)<span class="msg-chip sim2" style="margin-left:auto;">SIM2 副号</span></div>
+          <div class="card-body">
+            <table class="info-table">
+              <tr><td>本机号码/备注</td><td id="tPhone">--</td></tr>
+              <tr><td>运营商</td><td id="tOp">--</td></tr>
+              <tr><td>模组状态</td><td id="tModem">--</td></tr>
+              <tr><td>上网 IP（蜂窝）</td><td id="tCellIp">--</td></tr>
+              <tr><td>IMEI</td><td id="tImei">--</td></tr>
+              <tr><td>ICCID</td><td id="tIccid">--</td></tr>
+              <tr><td>IMSI</td><td id="tImsi">--</td></tr>
+              <tr><td>APN</td><td id="tApn">--</td></tr>
+            </table>
+          </div>
+        </div>
         <div class="card">
           <div class="card-header">转发与系统</div>
           <div class="card-body">
@@ -45,34 +93,6 @@
               <tr><td>邮件通知</td><td id="cfgEmail">--</td></tr>
               <tr><td>推送通道</td><td id="cfgPush">--</td></tr>
               <tr><td>管理员号码</td><td id="cfgAdmin">--</td></tr>
-            </table>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header">SIM2 卡信息 (上方主槽)</div>
-          <div class="card-body">
-            <table class="info-table">
-              <tr><td>运营商</td><td id="tOp">--</td></tr>
-              <tr><td>模组状态</td><td id="tModem">--</td></tr>
-              <tr><td>上网 IP（蜂窝）</td><td id="tCellIp">--</td></tr>
-              <tr><td>本机号码</td><td id="tPhone">--</td></tr>
-              <tr><td>IMEI</td><td id="tImei">--</td></tr>
-              <tr><td>ICCID</td><td id="tIccid">--</td></tr>
-              <tr><td>IMSI</td><td id="tImsi">--</td></tr>
-              <tr><td>APN</td><td id="tApn">--</td></tr>
-            </table>
-          </div>
-        </div>
-        <div class="card" id="m2Card" style="display:none;margin-top:14px;">
-          <div class="card-header">SIM1 卡信息 (下方副槽 · UART0)</div>
-          <div class="card-body">
-            <table class="info-table">
-              <tr><td>本机号码/备注</td><td id="m2Phone">--</td></tr>
-              <tr><td>模组状态</td><td id="m2Status">--</td></tr>
-              <tr><td>SIM 状态</td><td id="m2Sim">--</td></tr>
-              <tr><td>运营商</td><td id="m2Op">--</td></tr>
-              <tr><td>信号 (CSQ)</td><td id="m2Csq">--</td></tr>
-              <tr><td>IMEI</td><td id="m2Imei">--</td></tr>
             </table>
           </div>
         </div>

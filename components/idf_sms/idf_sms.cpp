@@ -590,12 +590,19 @@ static void process_sms_content(const char* sender_raw, const char* text_raw, co
     std::string display_ts = idf_util_format_epoch_local(static_cast<uint32_t>(time(nullptr)), cfg.tzOffsetMin);
     if (display_ts.empty()) display_ts = timestamp;
 
-    uint32_t id = idf_inbox_add(sender.c_str(), text.c_str(), display_ts.c_str());
+    std::string sim2_phone = idf_config_get_status_view().phoneNumber;
+    std::string tagged_sender = sim2_phone.empty()
+        ? ("[SIM2] " + sender)
+        : ("[SIM2·" + sim2_phone + "] " + sender);
+    uint32_t id = idf_inbox_add(tagged_sender.c_str(), text.c_str(), display_ts.c_str());
     update_status(true, true);
-    // 默认日志展示完整发件人(便于确认是谁)，正文仍不落盘(在收发短信页查看)
-    idf_logf("收到短信 id=%u 来自 %s，入队转发中", static_cast<unsigned>(id), sender.c_str());
-    if (!idf_push_enqueue_forward(sender.c_str(), text.c_str(), display_ts.c_str(), id)) {
-        idf_logf("转发入口队列已满，短信 id=%u 保持未转发，可稍后手动重发", static_cast<unsigned>(id));
+    std::string masked_sender = (sender.size() >= 8)
+        ? (sender.substr(0, 3) + "****" + sender.substr(sender.size() - 4))
+        : (sender.size() >= 7 ? (sender.substr(0, 2) + "***" + sender.substr(sender.size() - 2))
+                              : (sender.size() >= 4 ? (sender.substr(0, 1) + "***" + sender.substr(sender.size() - 1)) : "***"));
+    idf_logf("[SIM2] 收到短信 id=%u 来自 %s，入队转发中", static_cast<unsigned>(id), masked_sender.c_str());
+    if (!idf_push_enqueue_forward(tagged_sender.c_str(), text.c_str(), display_ts.c_str(), id)) {
+        idf_logf("[SIM2] 转发入口队列已满，短信 id=%u 保持未转发，可稍后手动重发", static_cast<unsigned>(id));
     }
 }
 
@@ -798,9 +805,10 @@ static void notify_incoming_call(const std::string& number)
     std::string body = "来电：" + num;
     std::string display_ts = idf_util_format_epoch_local(static_cast<uint32_t>(time(nullptr)),
                                                          idf_config_get_tz_offset());
-    idf_logf("来电通知：%s，入队转发中", num.c_str());
-    if (!idf_push_enqueue_forward(num.c_str(), body.c_str(), display_ts.c_str(), 0)) {
-        idf_log_line("转发入口队列已满，来电通知未能入队");
+    std::string tagged_num = "[SIM2] " + num;
+    idf_logf("[SIM2] 来电通知：%s，入队转发中", num.c_str());
+    if (!idf_push_enqueue_forward(tagged_num.c_str(), body.c_str(), display_ts.c_str(), 0)) {
+        idf_log_line("[SIM2] 转发入口队列已满，来电通知未能入队");
     }
 }
 
@@ -1385,7 +1393,7 @@ esp_err_t idf_sms_send_text(const std::string& phone_raw, const std::string& tex
     err = idf_modem_send_at("AT+CMGF=0", 3000, mode_resp);
     if (err != ESP_OK) {
         message = "无法恢复短信 PDU 模式: " + sms_submit_failure_detail(err, mode_resp);
-        idf_sent_add(phone.c_str(), text.c_str(), false);
+        idf_sent_add((std::string("[SIM2] ") + phone).c_str(), text.c_str(), false);
         idf_logf("发送前短信模式配置失败，触发模组硬重启: %s", message.c_str());
         idf_modem_request_reset(true);
         return err;
@@ -1400,7 +1408,7 @@ esp_err_t idf_sms_send_text(const std::string& phone_raw, const std::string& tex
                              csms ? static_cast<uint8_t>(i + 1) : 0,
                              sms_pdu, pdu_len, message);
         if (err != ESP_OK) {
-            idf_sent_add(phone.c_str(), text.c_str(), false);
+            idf_sent_add((std::string("[SIM2] ") + phone).c_str(), text.c_str(), false);
             return err;
         }
         char cmd[32];
@@ -1424,7 +1432,7 @@ esp_err_t idf_sms_send_text(const std::string& phone_raw, const std::string& tex
                 idf_log_line("短信提交超时，自动硬重启模组恢复短信通道；本条不自动重发");
                 idf_modem_request_reset(true);
             }
-            idf_sent_add(phone.c_str(), text.c_str(), false);
+            idf_sent_add((std::string("[SIM2] ") + phone).c_str(), text.c_str(), false);
             idf_logf("网页发送短信失败: %s", message.c_str());
             return err;
         }
@@ -1432,7 +1440,7 @@ esp_err_t idf_sms_send_text(const std::string& phone_raw, const std::string& tex
         if (i + 1 < parts.size()) vTaskDelay(pdMS_TO_TICKS(300));
     }
 
-    idf_sent_add(phone.c_str(), text.c_str(), true);
+    idf_sent_add((std::string("[SIM2] ") + phone).c_str(), text.c_str(), true);
     if (parts.size() > 1) {
         char buf[64];
         snprintf(buf, sizeof(buf), "长短信发送成功(共 %u 段)", static_cast<unsigned>(parts.size()));

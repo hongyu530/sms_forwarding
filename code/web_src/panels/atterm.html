@@ -14,7 +14,7 @@
           <div id="atLog" tabindex="0" aria-label="AT 指令响应">就绪 — 输入 AT 指令开始调试</div>
           <div class="console-command">
             <label class="form-label" for="atCmd">AT 指令</label>
-            <div class="at-bar"><select class="form-select" id="atSlot" style="width:auto;max-width:130px;"><option value="sim2">SIM2 (主)</option><option value="sim1">SIM1 (副)</option></select><input class="form-input" type="text" id="atCmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入指令，例如 AT+CSQ"><button type="button" class="btn btn-primary" onclick="sendAT()" id="atBtn">发送</button></div>
+            <div class="at-bar"><select class="form-select" id="atSlot" style="width:auto;max-width:130px;"><option value="sim1">SIM1 (主号)</option><option value="sim2">SIM2 (副号)</option></select><input class="form-input" type="text" id="atCmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入指令，例如 AT+CSQ"><button type="button" class="btn btn-primary" onclick="sendAT()" id="atBtn">发送</button></div>
             <p class="form-hint">Enter 发送 · ↑ / ↓ 翻阅历史。指令直接发往模组，操作前请确认用途。</p>
           </div>
         </div>

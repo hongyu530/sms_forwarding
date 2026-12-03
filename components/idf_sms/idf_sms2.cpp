@@ -36,17 +36,78 @@ struct DedupItem2 {
     std::string key;
     int64_t ts_us = 0;
 };
-static constexpr size_t DEDUP2_CAP = 16;
+static constexpr size_t DEDUP2_CAP = 24;
 static DedupItem2 s_dedup2[DEDUP2_CAP];
 static size_t s_dedup2_pos = 0;
 
-static bool has_duplicate_sms2(const std::string& sender, const std::string& text)
+struct Concat2Part {
+    bool valid = false;
+    std::string text;
+    std::string pdu_ts;
+};
+static constexpr size_t CONCAT2_SLOTS = 4;
+static constexpr size_t CONCAT2_PARTS = 8;
+static constexpr int64_t CONCAT2_TIMEOUT_US = 120LL * 1000LL * 1000LL;
+struct Concat2Slot {
+    bool active = false;
+    int ref = 0;
+    int total = 0;
+    int received = 0;
+    std::string sender;
+    std::string pdu_ts;
+    int64_t last_us = 0;
+    Concat2Part parts[CONCAT2_PARTS];
+};
+static Concat2Slot s_concat2[CONCAT2_SLOTS];
+
+struct Concat2Done {
+    bool used = false;
+    int ref = 0;
+    int total = 0;
+    std::string sender;
+    std::string part_text[CONCAT2_PARTS];
+    std::string part_ts[CONCAT2_PARTS];
+    int64_t done_us = 0;
+};
+static Concat2Done s_concat2_done[4];
+static size_t s_concat2_done_next = 0;
+
+static bool concat2_recently_done(int ref, const std::string& sender, int total,
+                                  int part, const std::string& text, const std::string& pdu_ts)
 {
     int64_t now_us = esp_timer_get_time();
-    std::string key = sender + "\x1f" + text;
+    for (const auto& d : s_concat2_done) {
+        if (!d.used || (now_us - d.done_us) > 600LL * 1000LL * 1000LL) continue;
+        if (d.ref == ref && d.total == total && d.sender == sender &&
+            d.part_text[part - 1] == text && d.part_ts[part - 1] == pdu_ts) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void record_concat2_done(const Concat2Slot& s)
+{
+    Concat2Done& d = s_concat2_done[s_concat2_done_next];
+    s_concat2_done_next = (s_concat2_done_next + 1) % 4;
+    d.used = true;
+    d.ref = s.ref;
+    d.total = s.total;
+    d.sender = s.sender;
+    d.done_us = esp_timer_get_time();
+    for (size_t i = 0; i < CONCAT2_PARTS; ++i) {
+        d.part_text[i] = s.parts[i].valid ? s.parts[i].text : "";
+        d.part_ts[i] = s.parts[i].valid ? s.parts[i].pdu_ts : "";
+    }
+}
+
+static bool has_duplicate_sms2(const std::string& sender, const std::string& pdu_ts, const std::string& text)
+{
+    int64_t now_us = esp_timer_get_time();
+    std::string key = sender + "\x1f" + pdu_ts + "\x1f" + text;
     for (size_t i = 0; i < DEDUP2_CAP; ++i) {
         if (!s_dedup2[i].key.empty() &&
-            (now_us - s_dedup2[i].ts_us) < 120LL * 1000LL * 1000LL &&
+            (now_us - s_dedup2[i].ts_us) < 600LL * 1000LL * 1000LL &&
             s_dedup2[i].key == key) {
             return true;
         }
@@ -54,16 +115,16 @@ static bool has_duplicate_sms2(const std::string& sender, const std::string& tex
     return false;
 }
 
-static void record_duplicate_sms2(const std::string& sender, const std::string& text)
+static void record_duplicate_sms2(const std::string& sender, const std::string& pdu_ts, const std::string& text)
 {
-    s_dedup2[s_dedup2_pos].key = sender + "\x1f" + text;
+    s_dedup2[s_dedup2_pos].key = sender + "\x1f" + pdu_ts + "\x1f" + text;
     s_dedup2[s_dedup2_pos].ts_us = esp_timer_get_time();
     s_dedup2_pos = (s_dedup2_pos + 1) % DEDUP2_CAP;
 }
 
 static bool is_blacklisted_sender(const std::string& raw_sender)
 {
-    IdfConfig cfg = idf_config_get();
+    IdfSmsProcessView cfg = idf_config_get_sms_process_view();
     if (cfg.numberBlackList.empty() || raw_sender.empty()) return false;
     size_t pos = 0;
     while (pos < cfg.numberBlackList.size()) {
@@ -101,10 +162,104 @@ static bool is_hex_pdu_line(const std::string& line)
     return true;
 }
 
+static std::string mask_phone_for_log(const std::string& s)
+{
+    if (s.size() >= 8) return s.substr(0, 3) + "****" + s.substr(s.size() - 4);
+    if (s.size() >= 7) return s.substr(0, 2) + "***" + s.substr(s.size() - 2);
+    if (s.size() >= 4) return s.substr(0, 1) + "***" + s.substr(s.size() - 1);
+    return "***";
+}
+
+static bool deliver_sim1_sms(const std::string& raw_sender, const std::string& pdu_ts, const std::string& text)
+{
+    if (has_duplicate_sms2(raw_sender, pdu_ts, text)) {
+        return true;
+    }
+
+    IdfConfigStatusView cfg = idf_config_get_status_view();
+    std::string m2_auto_phone = idf_modem2_get_status().phone;
+    std::string sim1_num = m2_auto_phone.empty() ? cfg.sim1Phone : m2_auto_phone;
+    std::string sim1_tag = sim1_num.empty() ? "[SIM1] " : ("[SIM1·" + sim1_num + "] ");
+    std::string tagged_sender = sim1_tag + raw_sender;
+    std::string ts = format_now_ts();
+    if (is_blacklisted_sender(raw_sender)) {
+        uint32_t id = idf_inbox_add(tagged_sender.c_str(), text.c_str(), ts.c_str());
+        if (id > 0) idf_inbox_set_status(id, IDF_INBOX_DROPPED);
+        record_duplicate_sms2(raw_sender, pdu_ts, text);
+        idf_logf("[SIM1] 短信来自 %s 命中黑名单，已忽略转发", mask_phone_for_log(raw_sender).c_str());
+        return true;
+    }
+
+    uint32_t id = idf_inbox_add(tagged_sender.c_str(), text.c_str(), ts.c_str());
+    if (id == 0) {
+        idf_log_line("[SIM1] 短信写入收件箱失败，暂不删除模组缓存");
+        return false;
+    }
+    record_duplicate_sms2(raw_sender, pdu_ts, text);
+
+    if (!idf_push_enqueue_forward(tagged_sender.c_str(), text.c_str(), ts.c_str(), id)) {
+        idf_logf("[SIM1] 转发队列已满，短信 id=%lu 保持待转发状态", static_cast<unsigned long>(id));
+    } else {
+        idf_logf("[SIM1] 收到新短信 (id=%lu) 来自 %s，已入队转发", static_cast<unsigned long>(id), mask_phone_for_log(raw_sender).c_str());
+    }
+    return true;
+}
+
+static void clear_concat2_slot(Concat2Slot& s)
+{
+    s.active = false;
+    s.ref = 0;
+    s.total = 0;
+    s.received = 0;
+    s.sender.clear();
+    s.pdu_ts.clear();
+    s.last_us = 0;
+    for (auto& p : s.parts) {
+        p.valid = false;
+        p.text.clear();
+        p.pdu_ts.clear();
+    }
+}
+
+static bool flush_concat2_slot(Concat2Slot& s)
+{
+    if (!s.active || s.received == 0) {
+        clear_concat2_slot(s);
+        return true;
+    }
+    std::string merged;
+    bool has_missing = false;
+    for (int i = 0; i < s.total && i < static_cast<int>(CONCAT2_PARTS); ++i) {
+        if (s.parts[i].valid) merged += s.parts[i].text;
+        else { merged += "[缺失分段]"; has_missing = true; }
+    }
+    bool ok = deliver_sim1_sms(s.sender, s.pdu_ts, merged);
+    if (ok) {
+        if (!has_missing) record_concat2_done(s);
+        clear_concat2_slot(s);
+    }
+    return ok;
+}
+
+static void flush_expired_concat2()
+{
+    int64_t now_us = esp_timer_get_time();
+    for (auto& s : s_concat2) {
+        if (s.active && (now_us - s.last_us) >= CONCAT2_TIMEOUT_US) {
+            idf_logf("[SIM1] 长短信等待分段超时 (%d/%d)，按现状合并转发", s.received, s.total);
+            flush_concat2_slot(s);
+        }
+    }
+}
+
 static bool handle_pdu_line(const std::string& pdu_hex)
 {
     PduMeta meta;
     eDecodeStatus st = s_pdu2.decodePDUEx(pdu_hex.c_str(), &meta);
+    if (st == DECODE_NON_TEXT) {
+        idf_log_line("[SIM1] 跳过非文本/彩信控制短信并清理缓存");
+        return true;
+    }
     if (st != DECODE_OK) {
         ESP_LOGW(TAG, "SIM1 PDU decode skipped/failed (status=%d)", static_cast<int>(st));
         return false;
@@ -112,37 +267,65 @@ static bool handle_pdu_line(const std::string& pdu_hex)
 
     const char* raw_sender_c = s_pdu2.getSender();
     const char* raw_text_c = s_pdu2.getText();
+    const char* raw_ts_c = s_pdu2.getTimeStamp();
     std::string raw_sender = raw_sender_c ? raw_sender_c : "未知号码";
     std::string text = raw_text_c ? raw_text_c : "";
-    std::string ts = format_now_ts();
+    std::string pdu_ts = raw_ts_c ? raw_ts_c : "";
 
-    if (has_duplicate_sms2(raw_sender, text)) {
-        return true;
-    }
+    int* concat = s_pdu2.getConcatInfo();
+    if (concat && concat[2] > 1 && concat[2] <= static_cast<int>(CONCAT2_PARTS) &&
+        concat[1] >= 1 && concat[1] <= concat[2]) {
+        int ref = concat[0];
+        int part = concat[1];
+        int total = concat[2];
+        if (concat2_recently_done(ref, raw_sender, total, part, text, pdu_ts)) {
+            return true;
+        }
+        int64_t now_us = esp_timer_get_time();
 
-    IdfConfig cfg = idf_config_get();
-    std::string sim1_tag = cfg.sim1Phone.empty() ? "[SIM1] " : ("[SIM1·" + cfg.sim1Phone + "] ");
-    std::string tagged_sender = sim1_tag + raw_sender;
-    if (is_blacklisted_sender(raw_sender)) {
-        uint32_t id = idf_inbox_add(tagged_sender.c_str(), text.c_str(), ts.c_str());
-        if (id > 0) idf_inbox_set_status(id, IDF_INBOX_DROPPED);
-        record_duplicate_sms2(raw_sender, text);
-        idf_log_line("SIM1 短信命中黑名单，已忽略转发");
-        return true;
-    }
-
-    uint32_t id = idf_inbox_add(tagged_sender.c_str(), text.c_str(), ts.c_str());
-    if (id == 0) {
-        idf_log_line("SIM1 短信写入收件箱失败，暂不删除模组缓存");
+        Concat2Slot* target = nullptr;
+        for (auto& s : s_concat2) {
+            if (s.active && s.ref == ref && s.total == total && s.sender == raw_sender) {
+                target = &s;
+                break;
+            }
+        }
+        if (!target) {
+            for (auto& s : s_concat2) {
+                if (!s.active) { target = &s; break; }
+            }
+        }
+        if (!target) {
+            target = &s_concat2[0];
+            for (size_t i = 1; i < CONCAT2_SLOTS; ++i) {
+                if (s_concat2[i].last_us < target->last_us) target = &s_concat2[i];
+            }
+            if (!flush_concat2_slot(*target)) {
+                return false;
+            }
+        }
+        if (!target->active) {
+            target->active = true;
+            target->ref = ref;
+            target->total = total;
+            target->received = 0;
+            target->sender = raw_sender;
+            target->pdu_ts = pdu_ts;
+        }
+        target->last_us = now_us;
+        if (!target->parts[part - 1].valid) {
+            target->parts[part - 1].valid = true;
+            target->parts[part - 1].text = text;
+            target->parts[part - 1].pdu_ts = pdu_ts;
+            ++target->received;
+        }
+        if (target->received >= target->total) {
+            return flush_concat2_slot(*target);
+        }
         return false;
     }
-    record_duplicate_sms2(raw_sender, text);
 
-    if (!idf_push_enqueue_forward(tagged_sender.c_str(), text.c_str(), ts.c_str(), id)) {
-        idf_inbox_set_status(id, IDF_INBOX_FAILED);
-    }
-    idf_logf("SIM1 收到新短信 (id=%lu)", static_cast<unsigned long>(id));
-    return true;
+    return deliver_sim1_sms(raw_sender, pdu_ts, text);
 }
 
 static void read_sim1_sms_index(int index)
@@ -212,7 +395,7 @@ static void handle_sim1_call(const std::string& line)
     std::string ts = format_now_ts();
     uint32_t id = idf_inbox_add(sender.c_str(), body.c_str(), ts.c_str());
     idf_push_enqueue_forward(sender.c_str(), body.c_str(), ts.c_str(), id);
-    idf_log_line("SIM1 收到来电提醒，已加入转发队列");
+    idf_log_line("[SIM1] 收到来电提醒，已加入转发队列");
 }
 
 static void process_outgoing_queue2()
@@ -233,7 +416,7 @@ static void process_outgoing_queue2()
             }
         }
         idf_sent_add((std::string("[SIM1] ") + job.phone).c_str(), job.text, ok);
-        idf_logf("SIM1 发短信%s", ok ? "成功" : "失败");
+        idf_logf("[SIM1] 发短信%s", ok ? "成功" : "失败");
     }
 }
 
@@ -246,6 +429,7 @@ static void sms2_task(void* arg)
     while (true) {
         idf_modem2_wait_event(1000);
         process_outgoing_queue2();
+        flush_expired_concat2();
 
         std::string urc;
         if (idf_modem2_take_urc(urc)) {
@@ -255,13 +439,16 @@ static void sms2_task(void* arg)
                 std::string line = (eol == std::string::npos) ? urc.substr(pos) : urc.substr(pos, eol - pos);
                 while (!line.empty() && line.back() == '\r') line.pop_back();
 
-                if (expect_cmt_pdu) {
+                if (line.rfind("+CMT:", 0) == 0) {
+                    expect_cmt_pdu = true;
+                } else if (expect_cmt_pdu) {
                     expect_cmt_pdu = false;
                     if (is_hex_pdu_line(line)) {
                         handle_pdu_line(line);
+                        // Phase 2+ 直推短信确认：通知模组已收妥，保证后续长短信分段可靠直推
+                        std::string ack_resp;
+                        idf_modem2_send_at("AT+CNMA=0", 1500, ack_resp);
                     }
-                } else if (line.rfind("+CMT:", 0) == 0) {
-                    expect_cmt_pdu = true;
                 } else if (line.rfind("+CMTI:", 0) == 0) {
                     size_t comma = line.find(',');
                     if (comma != std::string::npos) {
@@ -290,7 +477,7 @@ esp_err_t idf_sms2_start(void)
     if (!idf_modem2_enabled() || s_sms2_started) return ESP_OK;
     s_out2_queue = xQueueCreate(8, sizeof(OutSms2Job));
     if (!s_out2_queue) return ESP_ERR_NO_MEM;
-    if (xTaskCreate(sms2_task, "idf_sms2", 6144, nullptr, 4, nullptr) != pdPASS) {
+    if (xTaskCreate(sms2_task, "idf_sms2", 8192, nullptr, 4, nullptr) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     s_sms2_started = true;

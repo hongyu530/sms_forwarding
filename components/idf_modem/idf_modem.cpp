@@ -962,7 +962,10 @@ static bool try_unlock_sim(bool allow_puk)
         IdfModemStatus status = idf_modem_get_status();
         std::string iccid = is_iccid_text(status.iccid) ? status.iccid : query_current_iccid();
         set_sim_status("ready", false, "SIM 已就绪", iccid);
-        if (!iccid.empty()) save_identity_cache(std::string(), iccid);
+        if (!iccid.empty()) {
+            idf_config_sync_slot_iccid(2, iccid);
+            save_identity_cache(std::string(), iccid);
+        }
         return true;
     }
     if (state != "pin" && state != "puk") {
@@ -1021,6 +1024,7 @@ static bool try_unlock_sim(bool allow_puk)
     if (ready) {
         idf_config_record_sim_unlock_result(iccid, puk, true);
         if (puk) idf_config_record_sim_unlock_result(iccid, false, true);
+        idf_config_sync_slot_iccid(2, iccid);
         s_last_pin_attempt_key.clear();
         set_sim_status("ready", true, puk ? "PUK 解锁成功" : "PIN 自动解锁成功", iccid);
         idf_log_line(puk ? "SIM PUK 手动解锁成功" : "SIM PIN 自动解锁成功");
@@ -1132,13 +1136,45 @@ static bool parse_cops(const std::string& resp, int& format, std::string& oper)
     return true;
 }
 
+static std::string plmn_friendly_name(const std::string& plmn)
+{
+    if (plmn == "46000" || plmn == "46002" || plmn == "46004" || plmn == "46007" || plmn == "46008")
+        return "中国移动 (" + plmn + ")";
+    if (plmn == "46001" || plmn == "46006" || plmn == "46009")
+        return "中国联通 (" + plmn + ")";
+    if (plmn == "46003" || plmn == "46005" || plmn == "46011")
+        return "中国电信 (" + plmn + ")";
+    if (plmn == "46015")
+        return "中国广电 (" + plmn + ")";
+    if (plmn == "46020")
+        return "中国铁通 (" + plmn + ")";
+    return "PLMN " + plmn;
+}
+
+static std::string iccid_fallback_operator(const std::string& iccid)
+{
+    if (iccid.size() < 6) return {};
+    std::string p = iccid.substr(0, 6);
+    if (p == "898600" || p == "898602" || p == "898604" || p == "898607" || p == "898608") return "中国移动";
+    if (p == "898601" || p == "898606" || p == "898609") return "中国联通";
+    if (p == "898603" || p == "898605" || p == "898611") return "中国电信";
+    if (p == "898615") return "中国广电";
+    return {};
+}
+
 static std::string cops_display(int format, const std::string& oper)
 {
-    if (format == 0 || format == 1) return oper;
+    if (format == 0 || format == 1) {
+        if (oper.size() == 5 || oper.size() == 6) {
+            bool digits = true;
+            for (char ch : oper) if (ch < '0' || ch > '9') { digits = false; break; }
+            if (digits) return plmn_friendly_name(oper);
+        }
+        return oper;
+    }
     if (format != 2 || (oper.size() != 5 && oper.size() != 6)) return {};
     for (char ch : oper) if (ch < '0' || ch > '9') return {};
-    // 当前驻网 PLMN，不能用 IMSI 的归属运营商冒充漫游时的服务网络。
-    return "PLMN " + oper;
+    return plmn_friendly_name(oper);
 }
 
 esp_err_t idf_modem_get_operator(std::string& name)
@@ -1162,15 +1198,16 @@ esp_err_t idf_modem_get_operator(std::string& name)
     esp_err_t err = send("AT+COPS?");
     bool changed = false;
     if (err == ESP_OK) {
-        if (!parse_cops(response, original_format, oper) || original_format < 0) {
+        if (!parse_cops(response, original_format, oper)) {
             log_identity_response_shape("COPS", response, "+COPS:");
             err = ESP_FAIL;
         } else {
-            name = cops_display(original_format, oper);
+            if (original_format >= 0) {
+                name = cops_display(original_format, oper);
+            }
             if (name.empty() && original_format != 2) {
                 // 中移 AT 手册 V1.8.1 §5.2：mode=3 仅改查询格式，不触发注册/注销。
-                // 超时也可能已执行设置，因此从尝试设置起就必须恢复。
-                changed = true;
+                changed = (original_format >= 0);
                 err = send("AT+COPS=3,2");
                 if (err == ESP_OK) {
                     err = send("AT+COPS?");
@@ -1183,6 +1220,13 @@ esp_err_t idf_modem_get_operator(std::string& name)
                 log_identity_response_shape("COPS", response, "+COPS:");
                 err = ESP_FAIL;
             }
+        }
+    }
+    if (name.empty()) {
+        std::string fallback = iccid_fallback_operator(idf_modem_get_status().iccid);
+        if (!fallback.empty()) {
+            name = fallback;
+            err = ESP_OK;
         }
     }
     if (changed) {
@@ -1202,7 +1246,7 @@ static std::string query_operator_from_modem(void)
 {
     std::string name;
     esp_err_t err = idf_modem_get_operator(name);
-    idf_logf("运营商查询 AT+COPS?: %s", err == ESP_OK ? "已读取" : esp_err_to_name(err));
+    idf_logf("[SIM2] 运营商查询 AT+COPS?: %s", err == ESP_OK ? "已读取" : esp_err_to_name(err));
     return name;
 }
 
@@ -1542,6 +1586,7 @@ static bool wait_mhttp_download_locked(int http_id, uint32_t timeout_ms, uint32_
     std::string head;
     head.reserve(280);
     bool skipping_data = false;
+    bool capturing_content = false;
     bool complete = false;
     bool error = false;
     uint8_t buf[128];
@@ -1564,8 +1609,12 @@ static bool wait_mhttp_download_locked(int http_id, uint32_t timeout_ms, uint32_
         for (int i = 0; i < got && !complete; ++i) {
             char ch = static_cast<char>(buf[i]);
             if (skipping_data) {
+                if (capturing_content && ch != '\r' && ch != '\n' && result.bodyPreview.size() < 512) {
+                    result.bodyPreview += ch;
+                }
                 if (ch == '\n') {
                     skipping_data = false;
+                    capturing_content = false;
                     head.clear();
                 }
                 continue;
@@ -1586,6 +1635,7 @@ static bool wait_mhttp_download_locked(int http_id, uint32_t timeout_ms, uint32_
             if (starts_with(head, "+MHTTPURC: \"content\"")) need_commas = 5;
             else if (starts_with(head, "+MHTTPURC: \"header\"")) need_commas = 4;
             if (need_commas > 0 && comma_count(head) >= need_commas) {
+                capturing_content = starts_with(head, "+MHTTPURC: \"content\"");
                 parse_mhttp_head(head, http_id, result, complete, error);
                 skipping_data = true;
                 head.clear();
@@ -1778,15 +1828,16 @@ static bool model_skips_cgact(void)
     return model == "ML307Y";
 }
 
-static bool apply_configured_data_mode_once(const IdfSimSettingsView& cfg, uint32_t active_timeout_ms,
-                                            uint32_t inactive_timeout_ms)
+static bool apply_configured_data_mode_once(const IdfSimSettingsView& cfg, int cereg_stat,
+                                            uint32_t active_timeout_ms, uint32_t inactive_timeout_ms)
 {
+    (void)inactive_timeout_ms;
+    if (cereg_stat != 1 && cereg_stat != 5) return false;
     std::string resp;
     std::string apn = idf_util_trim_copy(cfg.apn);
-    // 数据漫游策略：未勾选"允许数据漫游"且当前处于漫游(CEREG=5)时不激活蜂窝数据。
-    // 启动阶段注册状态未知(stat=-1)会乐观激活，注册完成后由 enforce_roaming_data_policy 兜底关闭。
-    bool want_data = cfg.dataEnabled &&
-                     (cfg.roamingEnabled || idf_modem_get_status().ceregStat != 5);
+    // 数据漫游策略：必须拿到明确的 CEREG=1(归属) 或 CEREG=5(漫游) 后再决定是否激活数据；
+    // 未勾选"允许数据漫游"且当前漫游(stat=5)时不激活，避免漫游误跑流量。
+    bool want_data = cfg.dataEnabled && (cfg.roamingEnabled || cereg_stat == 1);
     if (want_data) {
         if (!apn.empty() && apn_valid_for_at(apn)) {
             std::string cmd = "AT+CGDCONT=1,\"IP\",\"";
@@ -1794,32 +1845,24 @@ static bool apply_configured_data_mode_once(const IdfSimSettingsView& cfg, uint3
             cmd += "\"";
             send_ok(cmd.c_str(), 3000, &resp);
         } else if (!apn.empty()) {
-            idf_log_line("APN 包含非法字符，启动时未下发 CGDCONT");
+            idf_log_line("APN 包含非法字符，未下发 CGDCONT");
         }
         send_ok("AT+CGACT=1,1", active_timeout_ms, &resp);
         // 已激活的 PDP 在部分固件上会对重复 CGACT 返回 ERROR；实际拿到 IP 才算可用。
         return sample_cell_ip_once();
     }
 
-    bool ok = send_ok("AT+CGACT=0,1", inactive_timeout_ms, &resp);
-    if (ok) set_status_cell_ip("");
-    return ok;
+    // ML307 等纯 4G(LTE Cat.1) 模组依赖默认 EPS 承载(CID 1)维持附着；
+    // 对 CID 1 下发 AT+CGACT=0,1 会直接触发 LTE 去附着(CEREG=0)并中断短信接收。
+    // 关闭数据时在软件层禁止一切蜂窝数据请求并清空蜂窝 IP 展示，不再拆断 CID 1。
+    set_status_cell_ip("");
+    return true;
 }
 
-// 数据漫游策略兜底：未勾选"允许数据漫游"且当前漫游(stat=5)时确保蜂窝数据关闭。
-// 启动阶段拿不到注册状态会先乐观激活，注册完成后在此关闭，避免漫游误跑流量。
-// 此开关只控制数据 PDP；短信是否可用由 SIM、模组和运营商短信承载共同决定，
-// 不能仅凭 CEREG/CREG 中的某一个状态判断。归属网络(stat=1)不干预，按常规激活。
-static void enforce_roaming_data_policy(const IdfSimSettingsView& cfg, int stat)
+static void cancel_data_mode_retry(void)
 {
-    if (!cfg.dataEnabled || cfg.roamingEnabled) return;  // 未开数据或允许漫游数据：无需干预
-    if (stat != 5) return;                                // 非漫游：归属网络按常规激活即可
-    if (idf_modem_get_status().cellIp.empty()) return;    // 数据本就未激活，无需再关
-    std::string resp;
-    if (send_ok("AT+CGACT=0,1", 3000, &resp)) {
-        set_status_cell_ip("");
-        idf_log_line("数据漫游已关闭：检测到漫游，已停用蜂窝数据(不跑流量)");
-    }
+    s_data_mode_retry_pending = false;
+    s_data_mode_retry_count = 0;
 }
 
 static void schedule_data_mode_retry(void)
@@ -1829,20 +1872,29 @@ static void schedule_data_mode_retry(void)
     s_next_data_mode_retry = xTaskGetTickCount() + pdMS_TO_TICKS(MODEM_DATA_MODE_RETRY_GAP_MS);
 }
 
-static void apply_startup_data_mode(void)
+// 仅在 LTE 注册完成(CEREG=1/5)后按最新配置应用数据开关与漫游策略；
+// 避免启动阶段在附着完成前下发 AT+CGACT=0,1 导致 ML307 去附着(CEREG=0)。
+static void apply_registered_data_mode(const IdfSimSettingsView& cfg, int cereg_stat)
 {
+    if (cereg_stat != 1 && cereg_stat != 5) return;
     if (model_skips_cgact()) {
-        idf_log_line("该型号跳过启动 CGACT 配置");
+        idf_log_line("该型号跳过 CGACT 配置");
         return;
     }
-    IdfSimSettingsView cfg = idf_config_get_sim_settings_view();
-    bool ok = apply_configured_data_mode_once(cfg, 6000, 2500);
+    bool want_data = cfg.dataEnabled && (cfg.roamingEnabled || cereg_stat == 1);
+    bool ok = apply_configured_data_mode_once(cfg, cereg_stat, 6000, 2500);
     if (ok) {
-        idf_log_line(cfg.dataEnabled ? "已按配置启用蜂窝数据(AT+CGACT=1,1)"
-                                     : "已禁用数据连接(AT+CGACT=0,1)，防止流量消耗");
+        cancel_data_mode_retry();
+        if (want_data) {
+            idf_log_line("[SIM2] 已按配置启用蜂窝数据(AT+CGACT=1,1)");
+        } else if (cfg.dataEnabled && !cfg.roamingEnabled && cereg_stat == 5) {
+            idf_log_line("[SIM2] 数据漫游已关闭：漫游中禁止蜂窝发包(保留默认 LTE 附着承载)");
+        } else {
+            idf_log_line("[SIM2] 蜂窝数据已禁用(保留默认 LTE 附着承载以维持短信在线)");
+        }
     } else {
-        idf_log_line(cfg.dataEnabled ? "启动时激活数据连接未成功，转入后台重试"
-                                     : "启动时禁用数据连接未确认，转入后台重试");
+        idf_log_line(want_data ? "[SIM2] 激活数据连接未成功，转入后台重试"
+                               : "[SIM2] 禁用数据连接未确认，转入后台重试");
         schedule_data_mode_retry();
     }
 }
@@ -1873,20 +1925,22 @@ static void apply_operator_if_configured(const IdfSimSettingsView& cfg)
              err == ESP_OK ? "成功" : "失败(可能不可达)");
 }
 
-static bool process_data_mode_retry(void)
+static bool process_data_mode_retry(bool registered, int cereg_stat)
 {
     if (!s_data_mode_retry_pending) return false;
+    if (!registered || (cereg_stat != 1 && cereg_stat != 5)) return false;
     if (static_cast<int32_t>(xTaskGetTickCount() - s_next_data_mode_retry) < 0) return false;  // 回绕安全
     if (!at_channel_idle_now()) return false;
 
     ++s_data_mode_retry_count;
     IdfSimSettingsView cfg = idf_config_get_sim_settings_view();
-    bool ok = apply_configured_data_mode_once(cfg, 8000, 3000);
+    bool want_data = cfg.dataEnabled && (cfg.roamingEnabled || cereg_stat == 1);
+    bool ok = apply_configured_data_mode_once(cfg, cereg_stat, 8000, 3000);
     if (ok) {
-        s_data_mode_retry_pending = false;
-        idf_log_line(cfg.dataEnabled ? "后台重试：蜂窝数据已启用" : "后台重试：蜂窝数据已禁用");
+        cancel_data_mode_retry();
+        idf_log_line(want_data ? "后台重试：蜂窝数据已启用" : "后台重试：蜂窝数据已禁用");
     } else if (s_data_mode_retry_count >= MODEM_DATA_MODE_RETRY_MAX) {
-        s_data_mode_retry_pending = false;
+        cancel_data_mode_retry();
         idf_log_line("后台重试 CGACT 仍失败，保留当前模组状态");
     } else {
         s_next_data_mode_retry = xTaskGetTickCount() + pdMS_TO_TICKS(MODEM_DATA_MODE_RETRY_GAP_MS);
@@ -1968,23 +2022,14 @@ static bool fetch_mhttp_once_locked(const std::string& protocol, const std::stri
     return ok;
 }
 
-// 保号只临时激活 PDP，不写入持久配置；关闭失败必须让调用方看见。
+// 保号结束后恢复蜂窝数据关闭态：不对 LTE 默认承载 CID 1 下发 AT+CGACT=0,1，避免触发去附着掉网。
 static bool restore_cellular_data_locked(bool data_enabled, IdfCellularHttpResult& result)
 {
+    (void)result;
     if (data_enabled) return true;
-    std::string resp;
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        if (send_at_locked("AT+CGACT=0,1", 5000, resp) == ESP_OK) {
-            set_status_cell_ip("");
-            idf_log_line("保号结束，已恢复蜂窝数据关闭状态");
-            return true;
-        }
-    }
-    if (!result.message.empty()) result.message += "；";
-    result.message += "恢复蜂窝数据关闭状态失败，请检查模组，数据可能仍开启";
-    result.ok = false;
-    idf_log_line("恢复蜂窝数据关闭状态失败，数据可能仍开启");
-    return false;
+    set_status_cell_ip("");
+    idf_log_line("保号结束，已恢复蜂窝数据关闭状态(保留默认 LTE 附着承载)");
+    return true;
 }
 
 static esp_err_t cellular_http_request_impl(const std::string& url, const char* method,
@@ -2181,6 +2226,11 @@ static bool sample_identity_once(bool log_summary = false, bool include_network_
                  after.iccid.empty() ? "-" : after.iccid.c_str(),
                  after.imsi.empty() ? "-" : after.imsi.c_str());
     }
+    if (!patch.iccid.empty() && idf_config_sync_slot_iccid(2, patch.iccid)) {
+        // 换卡/切换 eSIM Profile 已自动重置旧卡数据开关与 APN，取消旧卡残留的后台 CGACT 重试
+        s_data_mode_retry_pending = false;
+        s_data_mode_retry_count = 0;
+    }
     save_identity_cache(patch.imei, patch.iccid);
     if (log_summary) {
         idf_logf("模组信息采样完成：ICCID %s，运营商 %s，本机号码 %s",
@@ -2193,6 +2243,7 @@ static bool sample_identity_once(bool log_summary = false, bool include_network_
 
 static void modem_en_gpio_init(void)
 {
+#if CONFIG_SMS_MODEM_EN_PIN >= 0
     gpio_config_t io = {};
     io.pin_bit_mask = 1ULL << MODEM_EN;
     io.mode = GPIO_MODE_OUTPUT;
@@ -2200,27 +2251,46 @@ static void modem_en_gpio_init(void)
     io.pull_down_en = GPIO_PULLDOWN_DISABLE;
     io.intr_type = GPIO_INTR_DISABLE;
     gpio_config(&io);
+#endif
 }
 
 // 只拉高 EN 保持/接通供电，不做断电周期(热启动探测用)。
-// 先写输出寄存器再配方向：gpio_config 切到输出的瞬间即输出高，
-// 避免默认输出 0 造成 EN 瞬时拉低、给在运行的模组一个断电毛刺
+// 本板 GPIO5 经 NPN 三极管(Q1)接 ML307A PWR_ON/OFF 按键脚（VBAT 由 JW5359 常供电）：
+// GPIO=0 表示松开按键，GPIO=1 表示拉低 PWR_ON/OFF(按下按键)。
+// 按 ML307A 硬件设计手册 V1.1.0 §3.9.1 Table 25：开机需拉低 2s~3.5s 后释放，
+// 长期拉低 >3.5s~4s 会触发关机/掉射频/掉 SIM，因此常态必须保持 GPIO=0。
 static void modem_power_hold_on(void)
 {
-    gpio_set_level(MODEM_EN, 1);
+#if CONFIG_SMS_MODEM_EN_PIN >= 0
+    gpio_set_level(MODEM_EN, 0);
     modem_en_gpio_init();
-    gpio_set_level(MODEM_EN, 1);
+    gpio_set_level(MODEM_EN, 0);
+#endif
 }
 
 static void modem_power_cycle(void)
 {
-    modem_en_gpio_init();
-
     set_phase("powering");
-    gpio_set_level(MODEM_EN, 0);
-    vTaskDelay(pdMS_TO_TICKS(MODEM_POWERDOWN_MS));
+#if CONFIG_SMS_MODEM_EN_PIN >= 0
+    modem_power_hold_on();
+    // 模组仍在响应 AT 时优先用 AT+CFUN=1,1 完整重启，避免对开机态模组误按 PWR_ON/OFF 导致关机
+    std::string resp;
+    if (send_ok("AT", 700, &resp)) {
+        send_ok("AT+CFUN=1,1", 5000, &resp);
+        vTaskDelay(pdMS_TO_TICKS(3000));
+        return;
+    }
+    // 模组无响应(关机态)：发送标准 2.5s 开机脉冲 (手册规范 2s~3.5s) 后立刻松开
+    idf_logf("[SIM2] 发送 2.5s PWR_ON/OFF 开机脉冲 (GPIO%d)", CONFIG_SMS_MODEM_EN_PIN);
     gpio_set_level(MODEM_EN, 1);
+    vTaskDelay(pdMS_TO_TICKS(2500));
+    gpio_set_level(MODEM_EN, 0);
+    vTaskDelay(pdMS_TO_TICKS(3000));
+#else
+    std::string resp;
+    send_ok("AT+CFUN=1,1", 3000, &resp);
     vTaskDelay(pdMS_TO_TICKS(MODEM_POWERUP_MIN_MS));
+#endif
 }
 
 static bool wait_at_ready(void)
@@ -2253,6 +2323,7 @@ static bool modem_quick_start_allowed(esp_reset_reason_t reason)
         case ESP_RST_POWERON:
         case ESP_RST_SW:
         case ESP_RST_EXT:
+        case ESP_RST_USB:
             return true;
         default:
             return false;
@@ -2446,6 +2517,25 @@ static bool query_sim_present(void)
 // 数据连接按模组默认自动激活(产生流量费，恰是本项目要防止的)。
 static bool s_reinit_pending = false;
 
+static void ensure_cfun_full_functionality(void)
+{
+    std::string resp;
+    if (!send_ok("AT+CFUN?", 1500, &resp)) return;
+    size_t p = resp.find("+CFUN:");
+    if (p == std::string::npos) return;
+    const char* cur = resp.c_str() + p + 6;
+    while (*cur == ' ') ++cur;
+    char* end = nullptr;
+    long mode = strtol(cur, &end, 10);
+    if (end == cur || mode == 1) return;
+    idf_logf("[SIM2] 检测到模组处于 CFUN=%ld，自动恢复全功能射频(AT+CFUN=1)", mode);
+    if (send_ok("AT+CFUN=1", 8000, &resp)) {
+        vTaskDelay(pdMS_TO_TICKS(1500));
+    } else {
+        idf_log_line("[SIM2] AT+CFUN=1 恢复失败");
+    }
+}
+
 static bool handle_reset_request_if_any(void)
 {
     // 逻辑通道尚未关闭时重启会把 eSIM 操作截断；切卡成功后 idf_esim 请求的软重启
@@ -2482,10 +2572,11 @@ static bool handle_reset_request_if_any(void)
     patch.modemReady = false;
     patch.phase = "at_ready";
     update_status(patch);
+    ensure_cfun_full_functionality();
     if (try_unlock_sim(false)) {
         configure_sms_and_registration();
         set_phase("registering");
-        apply_startup_data_mode();
+        cancel_data_mode_retry();
     }
     s_reinit_pending = false;
     s_reset_completed_seq.fetch_add(1, std::memory_order_release);
@@ -2505,10 +2596,11 @@ static void run_pending_reinit_if_recovered(void)
     patch.modemReady = false;
     patch.phase = "at_ready";
     update_status(patch);
+    ensure_cfun_full_functionality();
     if (try_unlock_sim(false)) {
         configure_sms_and_registration();
         set_phase("registering");
-        apply_startup_data_mode();
+        cancel_data_mode_retry();
     }
     s_reinit_pending = false;
 }
@@ -2571,13 +2663,14 @@ static void modem_task(void*)
     ESP_LOGI(TAG, "AT 已就绪");
     idf_log_line("模组 AT 已就绪");
 
+    ensure_cfun_full_functionality();
     bool sim_ready = try_unlock_sim(false);
     TickType_t last_sim_unlock_check = xTaskGetTickCount();
     uint8_t sim_unlock_retry_level = 0;
     if (sim_ready) {
         configure_sms_and_registration();
         set_phase("registering");
-        apply_startup_data_mode();
+        cancel_data_mode_retry();
     }
 
     int check_count = 0;
@@ -2591,6 +2684,9 @@ static void modem_task(void*)
             reg_patch.modemReady = (stat == 1 || stat == 5);
             update_status(reg_patch);
             if (reg_patch.modemReady) break;
+        }
+        if (check_count == 1 || (check_count % 2) == 0) {
+            sample_signal_once();
         }
         vTaskDelay(pdMS_TO_TICKS(1500));
     }
@@ -2606,15 +2702,15 @@ static void modem_task(void*)
         retry_sms_storage_if_pending();
         IdfSimSettingsView cfg = idf_config_get_sim_settings_view();
         apply_operator_if_configured(cfg);
-        if (cfg.dataEnabled) sample_cell_ip_once();
-        enforce_roaming_data_policy(cfg, stat);
-        // 注册成功后立即做一轮首页基础信息采样；Web/WiFi 已先启动，不会阻塞页面打开。
+        apply_registered_data_mode(cfg, stat);
+        // 先采样信号并立即将界面切至 ready，避免慢 AT+COPS?/AT+CNUM 阻塞概览信号显示
         sample_signal_once();
         sample_signal_detail_once();
+        set_phase("ready");
         sample_identity_once(false, true);
         last_identity = xTaskGetTickCount();
         post_register_done = startup_sampling_done();
-        set_phase(post_register_done ? "ready" : "sampling");
+        if (post_register_done) set_phase("ready");
     }
 
     TickType_t last_signal = 0;
@@ -2683,7 +2779,7 @@ static void modem_task(void*)
         if (sim_unlock_checked && sim_ready && (!was_sim_ready || !registered) && at_channel_idle_now()) {
             configure_sms_and_registration();
             set_phase("registering");
-            apply_startup_data_mode();
+            cancel_data_mode_retry();
             registered = false;
             post_register_done = false;
             last_identity = 0;
@@ -2691,7 +2787,7 @@ static void modem_task(void*)
             sms_reconfigure_pending = true;
             last_health = 0;
         }
-        if (process_data_mode_retry()) {
+        if (process_data_mode_retry(registered, stat)) {
             vTaskDelay(pdMS_TO_TICKS(200));
             continue;
         }
@@ -2732,7 +2828,7 @@ static void modem_task(void*)
                 last_detail = now;
             }
             if (startup_sampling || force_sample || identity_retry_due) {
-                bool identity_changed = sample_identity_once(force_sample, sim_ready, force_sample);
+                bool identity_changed = sample_identity_once(force_sample, registered || force_sample, force_sample);
                 last_identity = now;
                 if (startup_info_complete() || identity_changed) {
                     identity_retry_level = 0;
@@ -2781,8 +2877,7 @@ static void modem_task(void*)
                         if (!sms_reconfigured_now) s_sms_storage_pending = !select_sms_storage();
                         IdfSimSettingsView cfg = idf_config_get_sim_settings_view();
                         apply_operator_if_configured(cfg);
-                        if (cfg.dataEnabled) sample_cell_ip_once();
-                        enforce_roaming_data_policy(cfg, stat);
+                        apply_registered_data_mode(cfg, stat);
                         sample_signal_once();
                         sample_signal_detail_once();
                         sample_identity_once(false, true);
@@ -2799,10 +2894,31 @@ static void modem_task(void*)
                     // 重选/漫游注册过程被过早打断；已确认无卡时不做无意义的周期重启。
                     if (sim_present == 0) {
                         dereg_count = 0;
-                    } else if (++dereg_count >= 60) {
-                        dereg_count = 0;
-                        idf_log_line("模组长时间未注册网络，触发硬重启恢复");
-                        s_reset_request.store(2, std::memory_order_relaxed);
+                    } else {
+                        ++dereg_count;
+                        // CEREG=0（未注册且停止搜网）持续约 10s 时排查是否掉入 CFUN=0；
+                        // 仅自动恢复 CFUN=0，不干预用户手动开启的飞行模式(CFUN=4)。
+                        if (stat == 0 && (dereg_count == 2 || dereg_count == 12 || dereg_count == 30)) {
+                            std::string cfun_resp;
+                            if (send_ok("AT+CFUN?", 1500, &cfun_resp)) {
+                                size_t fp = cfun_resp.find("+CFUN:");
+                                if (fp != std::string::npos) {
+                                    const char* cur = cfun_resp.c_str() + fp + 6;
+                                    while (*cur == ' ') ++cur;
+                                    char* end = nullptr;
+                                    long mode = strtol(cur, &end, 10);
+                                    if (end != cur && mode == 0) {
+                                        idf_log_line("[SIM2] 后台健康检查发现模组处于 CFUN=0，自动恢复全功能射频(AT+CFUN=1)");
+                                        send_ok("AT+CFUN=1", 8000, &cfun_resp);
+                                    }
+                                }
+                            }
+                        }
+                        if (dereg_count >= 60) {
+                            dereg_count = 0;
+                            idf_log_line("模组长时间未注册网络，触发硬重启恢复");
+                            s_reset_request.store(2, std::memory_order_relaxed);
+                        }
                     }
                 }
             } else if (++health_fail_count >= 3) {
@@ -3053,12 +3169,12 @@ void idf_modem_invalidate_sim_identity(void)
 
 void idf_modem_power_off_for_restart(void)
 {
-    // 先写输出寄存器再配方向，切到输出的瞬间即输出低
+#if CONFIG_SMS_MODEM_EN_PIN >= 0
+    // 保持 PWR_ON/OFF 松开态(GPIO=0)，避免 ESP 重启期间误按模组电源键
     gpio_set_level(MODEM_EN, 0);
     modem_en_gpio_init();
     gpio_set_level(MODEM_EN, 0);
-    // 保证断电时间足够(与 modem_power_cycle 一致)，ESP 重启后是干净的模组冷启动
-    vTaskDelay(pdMS_TO_TICKS(MODEM_POWERDOWN_MS));
+#endif
 }
 
 bool idf_modem_wait_event(uint32_t timeout_ms)

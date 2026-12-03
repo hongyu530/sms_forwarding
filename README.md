@@ -17,8 +17,13 @@
 基于 **ESP32-C3 + ML307 4G 模组** 的短信转发器（本仓库基于 [MineSunshineone/sms_forwarding](https://github.com/MineSunshineone/sms_forwarding) 扩展**双路 ML307A-DSLN 双卡并发支持**）。支持 SIM / eSIM、中文与长短信，通过 WiFi 转发到邮件和最多 **5 个推送通道**，并提供浏览器配置与维护界面。
 
 > **双 4G 开发板（WiFi+双4G v1.0 / 双 ML307A-DSLN）扩展说明**
-> - **主模组（SIM2 · UART1）**：`TX=GPIO3`、`RX=GPIO4`、`EN=GPIO5` — 完整支持 PDU 中文解码、长短信合并、eSIM LPA 管理、蜂窝保号与全部 10 种推送通道。
-> - **副模组（SIM1 · UART0）**：`TX=GPIO6`、`RX=GPIO7`（通过 `CONFIG_SMS_MODEM2_ENABLE=y` 与 `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` 启用）— 支持独立接收 PDU 短信（自动标注 `[SIM1]` 标签并接入黑名单与 10 通道转发队列）、来电提醒、异步发短信、AT 调试终端选卡及概览独立状态卡片。
+> - **主模组（SIM2 · UART1）**：`TX=GPIO3`、`RX=GPIO4`、`PWR_ON/OFF=GPIO5` — 完整支持 PDU 中文解码、长短信合并、eSIM LPA 管理、蜂窝保号与全部 10 种推送通道。
+> - **副模组（SIM1 · UART0）**：`TX=GPIO6`、`RX=GPIO7`、`PWR_ON/OFF=GPIO10`（通过 `CONFIG_SMS_MODEM2_ENABLE=y` 与 `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` 启用）— 支持独立接收 PDU 短信（`+CMT` 直推 + `AT+CNMA=0` 确认 + 存量补收、自动标注 `[SIM1]` 标签并接入黑名单与 10 通道转发队列）、非文本/彩信控制包自动清理、来电提醒、异步发短信、AT 调试终端选卡、独立网络设置及概览独立状态卡片。
+> - **ML307A 硬件时序与双卡稳定性**：
+>   - `GPIO5` / `GPIO10` 适配 `PWR_ON/OFF` NPN 开集按键电路，常态保持低电平释放，仅关机态发送标准 **2.5s 开机脉冲**；启动与后台均具备 `CFUN=0` 自动恢复全功能射频自愈；
+>   - 按卡槽持久化绑定 `ICCID`（`s1Iccid` / `s2Iccid`），换卡或切换 eSIM Profile 时自动清空旧卡 APN、指定运营商与手填号码并关闭蜂窝数据；
+>   - 关闭蜂窝数据时仅在软件层禁发包，保留 LTE 默认 EPS 承载（CID 1）以维持双卡稳定驻网收短信。
+> - **Telegram 群组话题支持**：内置 `Telegram Bot` 通道默认预填官方 API 地址 `https://api.telegram.org`，`Chat ID` 支持 `群ID/话题ID`（如 `-1001234567890/8`）自动附带 `message_thread_id` 推送到指定论坛话题。
 > - 单卡硬件（如 ESP32-S3 或关闭 `CONFIG_SMS_MODEM2_ENABLE`）自动隐藏副模组 UI，完全向后兼容上游配置。
 
 ## 工作原理

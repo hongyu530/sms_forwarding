@@ -46,6 +46,7 @@ struct IdfCellularHttpResult {
     uint32_t expectedBytes = 0;
     int mhttpError = 0;
     std::string cellIp;
+    std::string bodyPreview;
     std::string message;
 };
 

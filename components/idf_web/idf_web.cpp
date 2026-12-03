@@ -74,7 +74,8 @@ static WebAsyncJob s_keepalive_job;
 static WebAsyncJob s_esim_job;
 static WebAsyncJob s_sched_job;
 static int s_sched_job_index = -1;
-static EsimWebCache s_esim_cache;
+static EsimWebCache s_esim_cache[3]; // [1]=SIM1, [2]=SIM2
+static int s_esim_web_slot = 2;      // 当前 UI/缓存聚焦卡槽: 1=SIM1, 2=SIM2
 // Confirmation Code 只在等待期间保存在 RAM，绝不放入 WebAsyncJob/status。
 static std::string s_esim_confirmation_code;
 static bool s_esim_confirmation_submitted = false;
@@ -418,12 +419,23 @@ static esp_err_t handle_status(httpd_req_t* req)
     body += modem2.atReady ? "true" : "false";
     body += ",\"modemReady\":";
     body += modem2.modemReady ? "true" : "false";
-    snprintf(buf, sizeof(buf), ",\"ceregStat\":%d,\"csq\":%d,", modem2.ceregStat, modem2.csq);
+    int m2_rssi = (modem2.csq >= 0 && modem2.csq <= 31) ? (-113 + 2 * modem2.csq) : 999;
+    snprintf(buf, sizeof(buf),
+             ",\"ceregStat\":%d,\"csq\":%d,\"rssi\":%d,\"rsrp\":%d,\"rsrq\":%d,\"sinr\":%d,",
+             modem2.ceregStat, modem2.csq, m2_rssi, modem2.rsrp, modem2.rsrq, modem2.sinr);
     body += buf;
     json_prop(body, "simState", modem2.simState); body += ",";
+    json_prop(body, "phase", modem2.phase); body += ",";
     json_prop(body, "imei", modem2.imei); body += ",";
+    json_prop(body, "iccid", modem2.iccid); body += ",";
+    json_prop(body, "imsi", modem2.imsi); body += ",";
     json_prop(body, "operator", modem2.operatorName); body += ",";
-    json_prop(body, "phone", cfg.sim1Phone);
+    std::string m2_phone = modem2.phone.empty() ? cfg.sim1Phone : modem2.phone;
+    json_prop(body, "phone", m2_phone); body += ",";
+    body += "\"dataEnabled\":"; body += cfg.sim1DataEnabled ? "true," : "false,";
+    body += "\"roamingEnabled\":"; body += cfg.sim1RoamingEnabled ? "true," : "false,";
+    json_prop(body, "apn", cfg.sim1Apn); body += ",";
+    json_prop(body, "operatorPlmn", cfg.sim1OperatorPlmn);
     body += "},";
     snprintf(buf, sizeof(buf), "\"tz\":%d,", cfg.tzOffsetMin);
     body += buf;
@@ -1219,9 +1231,8 @@ static void modem_apply_task(void* raw)
 
     if (data_changed) {
         if (data_enabled && !roaming_enabled && modem.ceregStat == 5) {
-            // 数据漫游关闭且当前漫游：仅不激活数据 PDP；短信可用性由 SIM、模组与运营商网络共同决定
-            idf_modem_send_at("AT+CGACT=0,1", 5000, resp);
-            idf_log_line("数据漫游已关闭：当前处于漫游，未激活蜂窝数据(不跑流量)");
+            // 数据漫游关闭且当前漫游：不激活数据连接，同时保留 LTE 默认附着承载不发 AT+CGACT=0,1
+            idf_log_line("数据漫游已关闭：当前处于漫游，已禁止蜂窝数据发包(保留默认 LTE 附着承载)");
         } else if (data_enabled) {
             if (!apn.empty() && apn_valid_for_at(apn)) {
                 std::string cmd = "AT+CGDCONT=1,\"IP\",\"" + apn + "\"";
@@ -1234,8 +1245,7 @@ static void modem_apply_task(void* raw)
             idf_modem_send_at("AT+CGPADDR=1", 3000, ip_resp);
             idf_logf("蜂窝数据已启用(APN=%s)", apn.empty() ? "自动" : apn.c_str());
         } else {
-            idf_modem_send_at("AT+CGACT=0,1", 5000, resp);
-            idf_log_line("蜂窝数据已禁用(零流量)");
+            idf_log_line("蜂窝数据已禁用(保留默认 LTE 附着承载以维持短信在线)");
         }
     }
     finish();
@@ -1370,6 +1380,7 @@ static esp_err_t handle_save(httpd_req_t* req)
     const bool st_form = has_field(fields, "stForm");
     const bool system_sched_form = has_field(fields, "systemSchedForm");
     const bool sim_form = has_field(fields, "simForm");
+    const bool sim1_form = has_field(fields, "sim1Form");
     const bool call_form = has_field(fields, "callForm");
     const bool mdns_form = has_field(fields, "mdnsForm");
     const bool wifi_list_form = has_field(fields, "wifiListForm");
@@ -1378,7 +1389,7 @@ static esp_err_t handle_save(httpd_req_t* req)
                            (push_form ? 1 : 0) + (filter_form ? 1 : 0) +
                            (rules_form ? 1 : 0) + (ka_form ? 1 : 0) +
                            (st_form ? 1 : 0) + (system_sched_form ? 1 : 0) +
-                           (sim_form ? 1 : 0) + (call_form ? 1 : 0) +
+                           (sim_form ? 1 : 0) + (sim1_form ? 1 : 0) + (call_form ? 1 : 0) +
                            (mdns_form ? 1 : 0) + (wifi_list_form ? 1 : 0);
     if (form_count != 1) {
         idf_log_line(form_count == 0 ? "网页保存请求缺少表单标记，已忽略"
@@ -1561,6 +1572,35 @@ static esp_err_t handle_save(httpd_req_t* req)
                                                         has_field(fields, "smsHealthNotify"));
         if (err != ESP_OK) return fail(err);
         return ok("网页保存系统定时");
+    }
+
+    if (sim1_form) {
+        esp_err_t err = idf_config_save_sim1_settings(has_field(fields, "sim1DataEnabled"),
+                                                      has_field(fields, "sim1RoamingEnabled"),
+                                                      field_text(fields, "sim1Apn"),
+                                                      field_text(fields, "sim1OperatorPlmn"),
+                                                      field_text(fields, "sim1Phone"));
+        if (err == ESP_ERR_INVALID_ARG) {
+            set_no_cache_headers(req);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "SIM1 APN 或 PLMN 格式无效");
+            return ESP_OK;
+        }
+        if (err != ESP_OK) return fail(err);
+        auto* cfg_copy = new (std::nothrow) IdfConfig(idf_config_get());
+        if (!cfg_copy) return fail(ESP_ERR_NO_MEM);
+        if (xTaskCreate([](void* param) {
+                auto* c = static_cast<IdfConfig*>(param);
+                esp_err_t apply_err = idf_modem2_apply_settings(*c);
+                if (apply_err != ESP_OK) {
+                    idf_logf("[SIM1] 蜂窝设置后台应用失败: %s", esp_err_to_name(apply_err));
+                }
+                delete c;
+                vTaskDelete(nullptr);
+            }, "idf_sim1_apply", 4096, cfg_copy, 3, nullptr) != pdPASS) {
+            delete cfg_copy;
+            return fail(ESP_ERR_NO_MEM);
+        }
+        return ok("网页保存 SIM1 蜂窝设置");
     }
 
     if (sim_form) {
@@ -2422,6 +2462,7 @@ struct EsimTaskArg {
     std::string action;
     std::string identifier;
     std::string nickname;
+    int slot = 0; // 0=auto, 1=SIM1, 2=SIM2
     bool allowMissingAdminProtocol = false;
     LpaActivationCode activationCode;
 };
@@ -2467,16 +2508,21 @@ static std::string esim_action_label(const std::string& action)
     return "eSIM 操作";
 }
 
-static bool copy_esim_state(WebAsyncJob& job,
+static bool copy_esim_state(int req_slot,
+                            WebAsyncJob& job,
                             std::string& eid,
                             std::vector<IdfEsimProfile>& profiles,
-                            uint32_t& updated_at)
+                            uint32_t& updated_at,
+                            int& active_slot)
 {
     if (!cell_job_lock()) return false;
     job = s_esim_job;
-    eid = s_esim_cache.eid;
-    profiles = s_esim_cache.profiles;
-    updated_at = s_esim_cache.updatedAt;
+    int slot = (req_slot == 1 || req_slot == 2) ? req_slot : s_esim_web_slot;
+    if (slot != 1 && slot != 2) slot = 2;
+    active_slot = slot;
+    eid = s_esim_cache[slot].eid;
+    profiles = s_esim_cache[slot].profiles;
+    updated_at = s_esim_cache[slot].updatedAt;
     cell_job_unlock();
     return true;
 }
@@ -2500,9 +2546,12 @@ static void esim_task(void* arg_raw)
     std::string action = std::move(arg->action);
     std::string identifier = std::move(arg->identifier);
     std::string nickname = std::move(arg->nickname);
+    int req_slot = arg->slot;
     bool allow_missing_admin_protocol = arg->allowMissingAdminProtocol;
     LpaActivationCode activation_code = std::move(arg->activationCode);
     delete arg;
+
+    idf_esim_set_slot_pref(req_slot);
 
     // 安装协议在后台执行；请求线程只负责入队和状态返回。
     if (cell_job_lock()) {
@@ -2567,10 +2616,13 @@ static void esim_task(void* arg_raw)
     }
 
     bool ok = (err == ESP_OK);
+    int resolved_slot = idf_esim_get_active_slot();
+    if (resolved_slot != 1 && resolved_slot != 2) resolved_slot = (req_slot == 1 ? 1 : 2);
+
     // 认证阶段不修改 Profile 列表；只有既有 Profile 管理操作才更新卡侧缓存。
-    // 启用/切换/禁用改变当前生效的卡：让模组重读号码/ICCID/运营商，避免概览沿用旧卡缓存
+    // 启用/切换/禁用改变当前生效的卡：只失效对应卡槽的身份缓存，不影响另一张卡
     bool sim_changed = ok && (action == "enable" || action == "switch" || action == "disable");
-    if (sim_changed) {
+    if (sim_changed && resolved_slot == 2) {
         idf_modem_invalidate_sim_identity();
     }
     if (ok && (action == "delete" || action == "nickname")) {
@@ -2596,19 +2648,21 @@ static void esim_task(void* arg_raw)
         : message;
     activation_code.clear_sensitive();
     if (cell_job_lock(portMAX_DELAY)) {
-        bool eid_changed = !eid.empty() && !s_esim_cache.eid.empty() && eid != s_esim_cache.eid;
+        EsimWebCache& slot_cache = s_esim_cache[resolved_slot];
+        if (ok) s_esim_web_slot = resolved_slot;
+        bool eid_changed = !eid.empty() && !slot_cache.eid.empty() && eid != slot_cache.eid;
         if (cache_eid_only) {
-            if (eid_changed) s_esim_cache.profiles.clear();
-            s_esim_cache.eid = eid;
-            s_esim_cache.updatedAt = static_cast<uint32_t>(time(nullptr));
+            if (eid_changed) slot_cache.profiles.clear();
+            slot_cache.eid = eid;
+            slot_cache.updatedAt = static_cast<uint32_t>(time(nullptr));
         } else if (cache_ready) {
-            s_esim_cache.eid = eid;
-            s_esim_cache.profiles = profiles;
-            s_esim_cache.updatedAt = static_cast<uint32_t>(time(nullptr));
+            slot_cache.eid = eid;
+            slot_cache.profiles = profiles;
+            slot_cache.updatedAt = static_cast<uint32_t>(time(nullptr));
         } else if (ok) {
-            // 启用、禁用或切换 Profile 仍在同一张 eUICC 上，只清当前 Profile 列表。
-            s_esim_cache.profiles.clear();
-            s_esim_cache.updatedAt = static_cast<uint32_t>(time(nullptr));
+            // 启用、禁用或切换 Profile 仍在同一张 eUICC 上，只清当前卡槽的 Profile 列表。
+            slot_cache.profiles.clear();
+            slot_cache.updatedAt = static_cast<uint32_t>(time(nullptr));
         }
         // 安装认证阶段不修改 Profile/EID 缓存；能力仅在该下载任务的 preflight 中读取。
         s_esim_job.running = false;
@@ -2630,6 +2684,7 @@ static void esim_task(void* arg_raw)
 static bool start_esim_job(const std::string& action,
                            const std::string& identifier,
                            const std::string& nickname,
+                           int slot,
                            std::string& message,
                            bool& already_running,
                            bool allow_missing_admin_protocol,
@@ -2682,6 +2737,7 @@ static bool start_esim_job(const std::string& action,
     arg->action = action;
     arg->identifier = identifier;
     arg->nickname = nickname;
+    arg->slot = slot;
     arg->allowMissingAdminProtocol = allow_missing_admin_protocol;
     arg->activationCode = std::move(activation_code);
     if (xTaskCreate(esim_task, "idf_esim", 8192, arg, 3, nullptr) != pdPASS) {
@@ -3600,17 +3656,29 @@ static esp_err_t handle_esim(httpd_req_t* req)
         std::string eid;
         std::vector<IdfEsimProfile> profiles;
         uint32_t updated_at = 0;
-        if (!copy_esim_state(job, eid, profiles, updated_at)) {
+        int active_slot = 2;
+        int req_slot = 0;
+        std::string slot_param;
+        if (get_query_param(req, "slot", slot_param, 16) && !slot_param.empty()) {
+            if (slot_param == "1" || slot_param == "sim1") req_slot = 1;
+            else if (slot_param == "2" || slot_param == "sim2") req_slot = 2;
+            else if (slot_param != "auto") {
+                httpd_resp_set_status(req, "400 Bad Request");
+                return httpd_resp_sendstr(req, "{\"success\":false,\"message\":\"无效的 eSIM 卡槽参数\"}");
+            }
+        }
+        if (!copy_esim_state(req_slot, job, eid, profiles, updated_at, active_slot)) {
             httpd_resp_set_status(req, "503 Service Unavailable");
             return httpd_resp_sendstr(req, "{\"success\":false,\"message\":\"eSIM 状态暂不可用\"}");
         }
         IdfConfigStatusView cfg = idf_config_get_status_view();
         std::string body;
-        body.reserve(1020 + profiles.size() * 260);
-        char buf[192];
+        body.reserve(1080 + profiles.size() * 260);
+        char buf[224];
         snprintf(buf, sizeof(buf),
                  "{\"jobQueued\":%s,\"jobRunning\":%s,\"jobDone\":%s,"
                  "\"jobSuccess\":%s,\"success\":%s,\"queued\":%s,"
+                 "\"slot\":%d,\"slotPref\":%d,"
                  "\"updatedAt\":%u,\"profileCount\":%u,",
                  job.queued ? "true" : "false",
                  job.running ? "true" : "false",
@@ -3618,6 +3686,8 @@ static esp_err_t handle_esim(httpd_req_t* req)
                  job.success ? "true" : "false",
                  job.success ? "true" : "false",
                  (job.queued || job.running) ? "true" : "false",
+                 active_slot,
+                 idf_esim_get_slot_pref(),
                  static_cast<unsigned>(updated_at),
                  static_cast<unsigned>(profiles.size()));
         body += buf;
@@ -3665,13 +3735,12 @@ static esp_err_t handle_esim(httpd_req_t* req)
         // 安装请求只接受 activationCode 和可选的本次兼容参数，避免
         // 请求语义含糊或未来协议误把未知字段当成扩展参数。
         const std::string* compat = find_field(fields, "es9CompatMode");
-        const bool only_activation = fields.size() == 1U &&
-                                     field_count(fields, "activationCode") == 1U;
-        const bool activation_with_compat = fields.size() == 2U &&
-                                            field_count(fields, "activationCode") == 1U &&
-                                            field_count(fields, "es9CompatMode") == 1U &&
-                                            compat && *compat == "1";
-        if (!only_activation && !activation_with_compat) {
+        size_t expected = 1U;
+        if (field_count(fields, "es9CompatMode") == 1U && compat && *compat == "1") ++expected;
+        if (field_count(fields, "slot") == 1U) ++expected;
+        const bool valid_install_fields = (field_count(fields, "activationCode") == 1U && fields.size() == expected);
+        const bool activation_with_compat = valid_install_fields && (compat && *compat == "1");
+        if (!valid_install_fields) {
             clear_sensitive_form_values(fields);
             idf_lpa_clear_sensitive(raw);
             return httpd_resp_sendstr(req, "{\"success\":false,\"message\":\"Activation Code 参数无效\"}");
@@ -3695,8 +3764,20 @@ static esp_err_t handle_esim(httpd_req_t* req)
 
     std::string identifier;
     std::string nickname;
+    int req_slot = 0;
     if (const std::string* v = find_field(fields, "id")) identifier = idf_util_trim_copy(*v);
     if (const std::string* v = find_field(fields, "nickname")) nickname = idf_util_trim_copy(*v);
+    if (const std::string* v = find_field(fields, "slot")) {
+        std::string s = idf_util_trim_copy(*v);
+        if (s == "1" || s == "sim1") req_slot = 1;
+        else if (s == "2" || s == "sim2") req_slot = 2;
+        else if (!s.empty() && s != "auto") {
+            clear_sensitive_form_values(fields);
+            idf_lpa_clear_sensitive(raw);
+            httpd_resp_set_status(req, "400 Bad Request");
+            return httpd_resp_sendstr(req, "{\"success\":false,\"message\":\"无效的 eSIM 卡槽参数\"}");
+        }
+    }
     if (action != "install-start" && action != "install-confirmation-code") {
         clear_sensitive_form_values(fields);
     }
@@ -3744,7 +3825,7 @@ static esp_err_t handle_esim(httpd_req_t* req)
     }
     std::string message;
     bool already_running = false;
-    bool ok = start_esim_job(action, identifier, nickname, message, already_running,
+    bool ok = start_esim_job(action, identifier, nickname, req_slot, message, already_running,
                              allow_missing_admin_protocol, std::move(activation_code));
     // install-start 的 Activation Code 在解析字段中仍可能存在；先清理整个 form，
     // 再让 LpaActivationCode 的移动对象独立负责剩余短期字段。

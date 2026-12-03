@@ -1,10 +1,35 @@
 <div class="panel" id="panel-sim" role="region" aria-label="网络设置">
       <div class="card-grid sim-grid">
         <div class="sim-stack">
-        <form action="/save" method="POST" id="simFormEl">
+        <div class="sim-tabs" id="simSettingsTabs" role="tablist" aria-label="蜂窝设置卡槽切换">
+          <button type="button" class="sim-tab active" id="simTab1" role="tab" aria-selected="true" onclick="switchSimSettingsTab('sim1')"><span class="msg-chip sim1">SIM1 主号</span> 蜂窝设置</button>
+          <button type="button" class="sim-tab" id="simTab2" role="tab" aria-selected="false" onclick="switchSimSettingsTab('sim2')"><span class="msg-chip sim2">SIM2 副号</span> 蜂窝设置</button>
+        </div>
+        <form action="/save" method="POST" id="sim1FormEl">
+        <input type="hidden" name="sim1Form" value="1">
+        <div class="card">
+          <div class="card-header">蜂窝数据设置 (SIM1 · 主号)<span class="msg-chip sim1" style="margin-left:auto;">SIM1 主号</span></div>
+          <div class="card-body">
+            <div class="form-group"><label class="switch-row"><span class="switch-text">允许蜂窝数据（流量）</span><input type="checkbox" class="switch-input" id="sim1DataEnabledIn" name="sim1DataEnabled"><span class="switch-slider"></span></label>
+              <p class="form-hint" style="color:var(--error);font-weight:600">注意：开启会产生蜂窝流量；本机经 WiFi 转发时通常无需开启，建议保持关闭。</p>
+              <p class="form-hint">默认关闭=禁用 PDP，零流量。仅在需要保号流量或蜂窝出口时临时开启。</p></div>
+            <div class="form-group"><label class="switch-row"><span class="switch-text">允许数据漫游</span><input type="checkbox" class="switch-input" id="sim1RoamingEnabledIn" name="sim1RoamingEnabled"><span class="switch-slider"></span></label>
+              <p class="form-hint">关闭后处于漫游网络(CEREG=5)时不激活数据 PDP、不跑漫游流量；短信接收不受数据漫游开关限制。</p></div>
+            <div class="form-group"><label class="form-label" for="sim1ApnIn">APN</label><input class="form-input" type="text" id="sim1ApnIn" name="sim1Apn" placeholder="留空=运营商自动（如 cmnet）"></div>
+            <div class="form-group"><label class="form-label" for="sim1OperatorPlmnIn">运营商</label>
+              <input class="form-input" type="text" id="sim1OperatorPlmnIn" name="sim1OperatorPlmn" placeholder="留空 = 自动注册（推荐）" list="plmnList">
+              <p class="form-hint">从列表选运营商或手动填 PLMN(MCC+MNC，国外同理)。锁定不可达网络会失网，不确定请留空自动。</p></div>
+            <div class="form-group"><label class="form-label" for="sim1PhoneCfgIn">本机号码 / 备注（手填）</label>
+              <input class="form-input" type="text" id="sim1PhoneCfgIn" name="sim1Phone" placeholder="留空自动读取(如 +639524082982)，或填主号备注">
+              <p class="form-hint">支持 AT+CNUM 自动读号的卡留空即可自动显示；若填写则覆盖显示在概览页与短信转发标签中。</p></div>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block btn-save">保存 SIM1 蜂窝设置</button>
+        </form>
+        <form action="/save" method="POST" id="simFormEl" style="display:none">
         <input type="hidden" name="simForm" value="1">
         <div class="card">
-          <div class="card-header">蜂窝数据设置</div>
+          <div class="card-header">蜂窝数据设置 (SIM2 · 副号)<span class="msg-chip sim2" style="margin-left:auto;">SIM2 副号</span></div>
           <div class="card-body">
             <div class="form-group"><label class="switch-row"><span class="switch-text">允许蜂窝数据（流量）</span><input type="checkbox" class="switch-input" name="dataEnabled" %DATA_CHECKED%><span class="switch-slider"></span></label>
               <p class="form-hint" style="color:var(--error);font-weight:600">注意：开启会产生蜂窝流量；部分漫游 SIM、模组与运营商组合在激活数据 PDP 后可能影响短信承载。本机经 WiFi 转发时通常无需开启，建议保持关闭。</p>
@@ -29,7 +54,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-header">SIM PIN / PUK</div>
+          <div class="card-header">SIM PIN / PUK (SIM2 · 副号)<span class="msg-chip sim2" style="margin-left:auto;">SIM2 副号</span></div>
           <div class="card-body">
             <div class="result-box" id="simLockStatus" role="status" aria-live="polite">正在读取 SIM 锁定状态…</div>
             <details class="config-disclosure" id="simUnlockDetails">
@@ -48,8 +73,17 @@
         </div>
         <div class="sim-stack">
         <div class="card">
-          <div class="card-header">eSIM 本地管理<span class="schedule-tag" id="esimCount">--</span></div>
+          <div class="card-header">eSIM 本地管理（双槽支持）<span class="msg-chip" id="esimActiveSlotBadge" style="margin-left:auto;">--</span><span class="schedule-tag" id="esimCount">--</span></div>
           <div class="card-body">
+            <div class="form-group">
+              <label class="form-label" for="esimSlotSelect">目标 eSIM 卡槽</label>
+              <select class="form-select" id="esimSlotSelect" onchange="esimLoadStatus(false)">
+                <option value="auto">自动识别（单张 eSIM 时推荐）</option>
+                <option value="1">SIM1（主号 · 下方卡槽）</option>
+                <option value="2">SIM2（副号 · 上方卡槽）</option>
+              </select>
+              <p class="form-hint">若双卡槽同时插有两张 eSIM，请在此明确选择要管理的卡槽（双槽各自独立缓存 EID 与 Profile）。</p>
+            </div>
             <div class="esim-status-line">
               <div><span class="dk">EID</span><div class="dv" id="esimEid">未读取</div></div>
               <div><span class="dk">最后刷新</span><div class="dv" id="esimUpdated">--</div></div>
@@ -122,12 +156,12 @@
         </div>
         </form>
         <div class="card" id="sim1PhoneCard" style="display:none;margin-top:14px;">
-          <div class="card-header">副模组 (SIM1) 本机号码 / 备注</div>
+          <div class="card-header">SIM1 (主号) 本机号码 / 备注<span class="msg-chip sim1" style="margin-left:auto;">SIM1 主号</span></div>
           <div class="card-body">
             <div class="form-group">
               <label class="form-label" for="sim1PhoneIn">SIM1 本机号码或备注名</label>
-              <input class="form-input" type="text" id="sim1PhoneIn" placeholder="例如 13800138000 或 副号-电信">
-              <p class="form-hint">绝大多数 SIM 卡出厂未写入本机号码，在此填写后会同步显示在概览页与短信转发标签中。</p>
+              <input class="form-input" type="text" id="sim1PhoneIn" placeholder="留空自动读取(如 +639524082982)，或填主号备注">
+              <p class="form-hint">支持 AT+CNUM 自动读号的卡（如 BeeSIM）留空即可自动显示；也可手动覆盖显示在概览页与短信转发标签中。</p>
             </div>
             <button type="button" class="btn btn-primary btn-block" onclick="saveSim1Phone()">保存 SIM1 号码/备注</button>
             <div class="result-box" id="sim1PhoneRes"></div>
@@ -136,7 +170,7 @@
         <div class="card" style="margin-top:14px;">
           <div class="card-header">运营商呼叫转移（VoLTE 直接转接手机通话）</div>
           <div class="card-body">
-            <div class="form-group"><label class="form-label">卡槽</label><select class="form-select" id="cfSlot"><option value="sim2">SIM2 (上方主槽)</option><option value="sim1">SIM1 (下方副槽)</option></select></div>
+            <div class="form-group"><label class="form-label">卡槽</label><select class="form-select" id="cfSlot"><option value="sim1">SIM1 (主号 · 下方卡槽)</option><option value="sim2">SIM2 (副号 · 上方卡槽)</option></select></div>
             <div class="form-group"><label class="form-label">转移条件</label><select class="form-select" id="cfReason"><option value="0">无条件转移（全部来电直接转）</option><option value="2">无应答转移</option><option value="3">不可及/无信号转移</option></select></div>
             <div class="form-group"><label class="form-label">转接目标手机号</label><input class="form-input" type="text" id="cfNum" placeholder="例如 13800138000"></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">

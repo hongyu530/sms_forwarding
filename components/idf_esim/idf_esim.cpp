@@ -29,7 +29,7 @@ static std::atomic<int> s_esim_active_slot{2}; // 1=SIM1, 2=SIM2
 static esp_err_t esim_send_at(int slot, const std::string& cmd, uint32_t timeout_ms, std::string& resp)
 {
     if (slot == 1) {
-        if (!idf_modem2_is_enabled()) {
+        if (!idf_modem2_enabled()) {
             resp.clear();
             return ESP_ERR_INVALID_STATE;
         }
@@ -41,11 +41,7 @@ static esp_err_t esim_send_at(int slot, const std::string& cmd, uint32_t timeout
 static esp_err_t esim_reset_uicc(int slot, bool hard)
 {
     if (slot == 1) {
-        std::string ignored;
-        esp_err_t e1 = idf_modem2_send_at("AT+CFUN=0", 5000, ignored);
-        vTaskDelay(pdMS_TO_TICKS(1500));
-        esp_err_t e2 = idf_modem2_send_at("AT+CFUN=1", 10000, ignored);
-        return (e1 == ESP_OK && e2 == ESP_OK) ? ESP_OK : ESP_FAIL;
+        return idf_modem2_reset_uicc();
     }
     return idf_modem_request_reset(hard);
 }
@@ -347,21 +343,34 @@ public:
             esp_err_t capability_err = declare_terminal_capability(slot, message);
             if (capability_err != ESP_OK) return capability_err;
         }
-        std::string cmd = "AT+CCHO=\"";
-        cmd += ISDR_AID_HEX;
-        cmd += "\"";
+        static constexpr const char* kIsdrAids[] = {
+            "A0000005591010FFFFFFFF8900000100",
+            "A0000005591010FFFFFFFF8900000177",
+            "A0000005591010000000008900000300",
+        };
         std::string resp;
-        esp_err_t err = esim_send_at(slot, cmd, 30000, resp);
-        if (err != ESP_OK || !parse_ccho_channel(resp, m_channel)) {
-            // 上次会话异常退出可能残留逻辑通道，先清理 1..3 再重试一次。
+        esp_err_t err = ESP_FAIL;
+        for (const char* aid : kIsdrAids) {
+            std::string cmd = "AT+CCHO=\"";
+            cmd += aid;
+            cmd += "\"";
+            resp.clear();
+            err = esim_send_at(slot, cmd, 12000, resp);
+            if (err == ESP_OK && parse_ccho_channel(resp, m_channel)) {
+                break;
+            }
+            // 上次会话异常退出可能残留逻辑通道，先清理 1..3 再重试当前 AID。
             for (int ch = 1; ch <= 3; ++ch) {
                 char cchc[24];
                 snprintf(cchc, sizeof(cchc), "AT+CCHC=%d", ch);
                 std::string ignored;
-                esim_send_at(slot, cchc, 3000, ignored);
+                esim_send_at(slot, cchc, 2000, ignored);
             }
             resp.clear();
-            err = esim_send_at(slot, cmd, 30000, resp);
+            err = esim_send_at(slot, cmd, 12000, resp);
+            if (err == ESP_OK && parse_ccho_channel(resp, m_channel)) {
+                break;
+            }
         }
         if (err != ESP_OK || !parse_ccho_channel(resp, m_channel)) {
             message = "打开 eUICC 逻辑通道失败";
@@ -390,7 +399,7 @@ public:
         m_open = true;
         int prev = s_esim_active_slot.exchange(slot);
         if (prev != slot) {
-            idf_logf("eSIM 自动识别/切换至卡槽: SIM%d", slot);
+            idf_logf("[SIM%d] eSIM 自动识别/切换至当前卡槽", slot);
         }
         return ESP_OK;
     }
@@ -408,7 +417,7 @@ public:
         int second = (first == 2) ? 1 : 2;
         esp_err_t err = open_on_slot(first, message);
         if (err == ESP_OK) return ESP_OK;
-        if (second == 1 && !idf_modem2_is_enabled()) return err;
+        if (second == 1 && !idf_modem2_enabled()) return err;
         std::string msg2;
         esp_err_t err2 = open_on_slot(second, msg2);
         if (err2 == ESP_OK) {
@@ -569,8 +578,16 @@ private:
 
 class EsimOperationGuard {
 public:
-    EsimOperationGuard() { idf_modem_begin_esim_operation(); }
-    ~EsimOperationGuard() { idf_modem_end_esim_operation(); }
+    EsimOperationGuard()
+    {
+        idf_modem_begin_esim_operation();
+        idf_modem2_begin_esim_operation();
+    }
+    ~EsimOperationGuard()
+    {
+        idf_modem2_end_esim_operation();
+        idf_modem_end_esim_operation();
+    }
 };
 
 static esp_err_t invoke_es10_raw(const std::vector<uint8_t>& request,
@@ -700,12 +717,25 @@ static bool parse_profile_list_response(const Tlv& response,
 // 调用方由蜂窝任务互斥锁串行化，无并发写。但可插拔 eUICC 热插拔换卡后 EID 会变，
 // 模组的卡身份钩子只置原子脏标记(可能在模组任务上下文触发)，真正清缓存在
 // 下次 read_eid(蜂窝任务上下文)执行，与读取方天然串行，无竞争。
-static std::string s_eid_cache;
-static std::atomic<bool> s_eid_cache_stale{false};
+static std::string s_eid_cache[3];
+static std::atomic<bool> s_eid_cache_stale[3] = {false, false, false};
 
-static void on_sim_identity_changed()
+static void on_sim1_identity_changed()
 {
-    s_eid_cache_stale.store(true, std::memory_order_relaxed);
+    s_eid_cache_stale[1].store(true, std::memory_order_relaxed);
+}
+
+static void on_sim2_identity_changed()
+{
+    s_eid_cache_stale[2].store(true, std::memory_order_relaxed);
+}
+
+static int resolved_cache_slot()
+{
+    int pref = s_esim_slot_pref.load();
+    if (pref == 1 || pref == 2) return pref;
+    int act = s_esim_active_slot.load();
+    return (act == 1 || act == 2) ? act : 2;
 }
 
 static esp_err_t read_eid(std::string& eid, std::string& message)
@@ -713,11 +743,15 @@ static esp_err_t read_eid(std::string& eid, std::string& message)
     static constexpr uint8_t TAG_EID_RESP[] = {0xBF, 0x3E};
     static constexpr uint8_t TAG_EID[] = {0x5A};
 
-    if (s_eid_cache_stale.exchange(false, std::memory_order_relaxed)) s_eid_cache.clear();
-    if (!s_eid_cache.empty()) {
-        eid = s_eid_cache;
-        message = "EID(缓存)";
-        return ESP_OK;
+    int pref = s_esim_slot_pref.load();
+    if (pref == 1 || pref == 2) {
+        if (s_eid_cache_stale[pref].exchange(false, std::memory_order_relaxed)) s_eid_cache[pref].clear();
+        if (!s_eid_cache[pref].empty()) {
+            s_esim_active_slot.store(pref);
+            eid = s_eid_cache[pref];
+            message = "EID(缓存)";
+            return ESP_OK;
+        }
     }
 
     Tlv response;
@@ -733,7 +767,9 @@ static esp_err_t read_eid(std::string& eid, std::string& message)
         return ESP_FAIL;
     }
     eid = eid_decode(eid_tlv->value);
-    s_eid_cache = eid;
+    int slot = resolved_cache_slot();
+    s_eid_cache_stale[slot].store(false, std::memory_order_relaxed);
+    s_eid_cache[slot] = eid;
     message = "EID 读取成功";
     return ESP_OK;
 }
@@ -970,7 +1006,6 @@ static esp_err_t profile_operation(const std::string& raw, bool enable, std::str
                 message += "；无法发起副模组(SIM1)复位，请稍后重试";
                 return ESP_FAIL;
             }
-            vTaskDelay(pdMS_TO_TICKS(3000));
         } else {
             uint32_t before_seq = idf_modem_get_status().resetSeq;
             if (idf_modem_request_reset(true) != ESP_OK) {
@@ -1176,16 +1211,14 @@ static esp_err_t invoke_es10_tagged_request(const std::vector<uint8_t>& request,
 void idf_esim_init(void)
 {
     // 必须定义在匿名命名空间之外，否则是内部链接，app_main 链接不到
-    idf_modem_set_sim_identity_hook(on_sim_identity_changed);
+    idf_modem_set_sim_identity_hook(on_sim2_identity_changed);
+    idf_modem2_set_sim_identity_hook(on_sim1_identity_changed);
 }
 
 void idf_esim_set_slot_pref(int slot)
 {
     if (slot != 0 && slot != 1 && slot != 2) slot = 0;
-    int prev = s_esim_slot_pref.exchange(slot);
-    if (prev != slot) {
-        on_sim_identity_changed();
-    }
+    s_esim_slot_pref.store(slot);
 }
 
 int idf_esim_get_slot_pref(void)

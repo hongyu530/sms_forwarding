@@ -3,6 +3,11 @@
         <div class="card-header">运行日志<span class="console-header-action log-status" id="logStatus" role="status" aria-live="polite"></span></div>
         <div class="card-body console-body">
           <div class="log-toolbar">
+            <select class="form-select" id="logSlotFilter" onchange="renderLogView()" aria-label="日志卡槽筛选" style="width:auto;min-width:110px;padding:4px 8px;font-size:12px;">
+              <option value="">全部日志</option>
+              <option value="sim1">仅 SIM1</option>
+              <option value="sim2">仅 SIM2</option>
+            </select>
             <button class="btn btn-secondary btn-sm" onclick="clearLogUI()">清空显示</button>
             <button class="btn btn-secondary btn-sm" onclick="reloadLog()">重新加载</button>
             <button class="btn btn-secondary btn-sm" onclick="copyLogAll(this)">复制全部</button>

@@ -19,3 +19,8 @@ bool idf_modem2_wait_event(uint32_t timeout_ms);
 void idf_modem2_signal_event(void);
 esp_err_t idf_modem2_set_call_forward(int reason, bool enable, const std::string& number, std::string& response);
 esp_err_t idf_modem2_query_call_forward(int reason, std::string& response);
+void idf_modem2_set_sim_identity_hook(void (*hook)(void));
+esp_err_t idf_modem2_reset_uicc(void);
+void idf_modem2_begin_esim_operation(void);
+void idf_modem2_end_esim_operation(void);
+esp_err_t idf_modem2_apply_settings(const IdfConfig& cfg);

@@ -18,8 +18,8 @@ static const char* TAG = "idf_inbox";
 
 // 收件箱是网页速览与开机续传缓存：512B UTF-8 可容纳约 170 汉字，覆盖多数 2-3 段长短信，
 // 避免规则测试/手动重发过早截断，同时最坏堆占约 26KB 仍远低于旧 50×1024B 配额。
-static constexpr size_t INBOX_MAX = 50;
-static constexpr size_t SENT_MAX = 10;
+static constexpr size_t INBOX_MAX = 100;
+static constexpr size_t SENT_MAX = 50;
 static constexpr size_t BODY_MAX = 512;
 
 // 短信本地留存：独立 NVS 分区(partitions_ota_1m6.csv 里的 smsdata，640KB)。
@@ -505,6 +505,79 @@ bool idf_sent_delete(uint32_t id)
     }
     xSemaphoreGive(s_mutex);
     return ok;
+}
+
+size_t idf_inbox_delete_batch(bool sent_box, const std::vector<uint32_t>& ids)
+{
+    if (ids.empty()) return 0;
+    ensure_init();
+    if (!s_mutex || xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) return 0;
+    size_t deleted = 0;
+    if (sent_box) {
+        for (size_t i = 0; i < s_sent_filled; ++i) {
+            if (s_sent[i].deleted) continue;
+            if (std::find(ids.begin(), ids.end(), s_sent[i].id) != ids.end()) {
+                uint32_t id = s_sent[i].id;
+                s_sent[i].deleted = true;
+                s_sent[i].target.clear();
+                s_sent[i].text.clear();
+                erase_sent_entry(id);
+                ++deleted;
+            }
+        }
+    } else {
+        for (size_t i = 0; i < s_inbox_filled; ++i) {
+            if (s_inbox[i].deleted) continue;
+            if (std::find(ids.begin(), ids.end(), s_inbox[i].id) != ids.end()) {
+                uint32_t id = s_inbox[i].id;
+                s_inbox[i].deleted = true;
+                s_inbox[i].sender.clear();
+                s_inbox[i].ts.clear();
+                s_inbox[i].text.clear();
+                erase_inbox_entry(id);
+                ++deleted;
+            }
+        }
+    }
+    xSemaphoreGive(s_mutex);
+    return deleted;
+}
+
+size_t idf_inbox_clear_box(bool sent_box)
+{
+    ensure_init();
+    if (!s_mutex || xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) return 0;
+    size_t deleted = 0;
+    if (sent_box) {
+        for (size_t i = 0; i < s_sent_filled; ++i) {
+            if (!s_sent[i].deleted && s_sent[i].id != 0) {
+                uint32_t id = s_sent[i].id;
+                s_sent[i].deleted = true;
+                s_sent[i].target.clear();
+                s_sent[i].text.clear();
+                erase_sent_entry(id);
+                ++deleted;
+            }
+        }
+        s_sent_head = 0;
+        s_sent_filled = 0;
+    } else {
+        for (size_t i = 0; i < s_inbox_filled; ++i) {
+            if (!s_inbox[i].deleted && s_inbox[i].id != 0) {
+                uint32_t id = s_inbox[i].id;
+                s_inbox[i].deleted = true;
+                s_inbox[i].sender.clear();
+                s_inbox[i].ts.clear();
+                s_inbox[i].text.clear();
+                erase_inbox_entry(id);
+                ++deleted;
+            }
+        }
+        s_inbox_head = 0;
+        s_inbox_filled = 0;
+    }
+    xSemaphoreGive(s_mutex);
+    return deleted;
 }
 
 std::string idf_inbox_json(bool sent_box, int limit)

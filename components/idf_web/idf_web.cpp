@@ -2282,14 +2282,47 @@ static esp_err_t handle_delete_message(httpd_req_t* req)
 {
     if (!check_auth(req)) return ESP_OK;
     if (!check_csrf(req)) return ESP_OK;
-    uint32_t id = 0;
     std::string box;
+    std::string clear_raw;
+    std::string ids_raw;
     get_query_param(req, "box", box);
+    bool sent_box = (box == "sent");
+    set_json_no_cache(req);
+
+    if (get_query_param(req, "clear", clear_raw) && clear_raw == "1") {
+        size_t deleted = idf_inbox_clear_box(sent_box);
+        char buf[96];
+        snprintf(buf, sizeof(buf), "{\"success\":true,\"deleted\":%u,\"message\":\"已清空 %u 条记录\"}",
+                 static_cast<unsigned>(deleted), static_cast<unsigned>(deleted));
+        return httpd_resp_sendstr(req, buf);
+    }
+
+    if (get_query_param(req, "ids", ids_raw) && !ids_raw.empty()) {
+        std::vector<uint32_t> ids;
+        size_t pos = 0;
+        while (pos < ids_raw.size()) {
+            size_t comma = ids_raw.find(',', pos);
+            std::string tok = (comma == std::string::npos) ? ids_raw.substr(pos) : ids_raw.substr(pos, comma - pos);
+            uint32_t val = 0;
+            if (parse_u32_strict(tok.c_str(), val, false) && val > 0) {
+                ids.push_back(val);
+            }
+            if (comma == std::string::npos) break;
+            pos = comma + 1;
+        }
+        size_t deleted = idf_inbox_delete_batch(sent_box, ids);
+        char buf[96];
+        snprintf(buf, sizeof(buf), "{\"success\":%s,\"deleted\":%u,\"message\":\"已删除 %u 条记录\"}",
+                 deleted > 0 ? "true" : "false",
+                 static_cast<unsigned>(deleted), static_cast<unsigned>(deleted));
+        return httpd_resp_sendstr(req, buf);
+    }
+
+    uint32_t id = 0;
     bool ok = false;
     if (query_u32(req, "id", id)) {
-        ok = (box == "sent") ? idf_sent_delete(id) : idf_inbox_delete(id);
+        ok = sent_box ? idf_sent_delete(id) : idf_inbox_delete(id);
     }
-    set_json_no_cache(req);
     return httpd_resp_sendstr(req, ok
         ? "{\"success\":true,\"message\":\"已删除\"}"
         : "{\"success\":false,\"message\":\"未找到\"}");

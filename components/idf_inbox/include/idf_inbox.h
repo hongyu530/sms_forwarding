@@ -41,6 +41,8 @@ void idf_inbox_set_forwarded(uint32_t id, bool forwarded);
 size_t idf_inbox_count(void);
 bool idf_inbox_get_by_id(uint32_t id, IdfInboxEntry& out);
 bool idf_inbox_delete(uint32_t id);
+size_t idf_inbox_delete_batch(bool sent_box, const std::vector<uint32_t>& ids);
+size_t idf_inbox_clear_box(bool sent_box);
 // 按 id 升序返回全部未删除且处于待转发态的条目，供开机续传
 std::vector<IdfInboxEntry> idf_inbox_list_pending(void);
 

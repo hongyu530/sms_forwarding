@@ -1735,8 +1735,13 @@
     // ---- SIM / 网络 ----
     // ---- SMS (收 / 发) ----
     var smsBox = 'recv';
+    var smsPage = 1;
+    var smsPageSize = 15;
+    var smsSelected = {};
     function smsTab(b) {
       smsBox = b;
+      smsPage = 1;
+      smsSelected = {};
       syncSmsTabs();
       loadMessages();
     }
@@ -1826,15 +1831,32 @@
       if (q) arr = arr.filter(function(m){ var who = sent ? (m.target||'') : (m.sender||''); return (who + ' ' + (m.text||'')).toLowerCase().indexOf(q) >= 0; });
       box.innerHTML = '';
       window.__msgCache = arr;
+      var bar = document.getElementById('smsBatchBar');
+      var pager = document.getElementById('smsPager');
       if (!arr.length) {
+        if (bar) bar.style.display = 'none';
+        if (pager) pager.style.display = 'none';
         var em = document.createElement('div'); em.className = 'msg-empty';
         em.textContent = q ? ('未匹配 “' + q + '”') : (sent ? '(暂无已发送短信)' : '(暂无短信)'); box.appendChild(em); return;
       }
+      var totalPages = Math.max(1, Math.ceil(arr.length / smsPageSize));
+      if (smsPage > totalPages) smsPage = totalPages;
+      if (smsPage < 1) smsPage = 1;
+      var startIdx = (smsPage - 1) * smsPageSize;
+      var pageArr = arr.slice(startIdx, startIdx + smsPageSize);
+
       var fragment = document.createDocumentFragment();
-      arr.forEach(function(m) {
+      pageArr.forEach(function(m) {
           var d = document.createElement('div'); d.className = 'msg'; d.style.cursor = 'pointer'; d.onclick = function(){ openMsgDrawer(m.id); };
           var h = document.createElement('div'); h.className = 'msg-head';
+          var left = document.createElement('span'); left.style.display = 'flex'; left.style.alignItems = 'center'; left.style.gap = '8px'; left.style.minWidth = '0';
+          var chk = document.createElement('input'); chk.type = 'checkbox'; chk.className = 'msg-chk';
+          chk.checked = !!smsSelected[m.id];
+          chk.onclick = function(ev){ ev.stopPropagation(); };
+          chk.onchange = function(ev){ toggleSelectMsg(m.id, ev.target.checked); };
+          left.appendChild(chk);
           var s = document.createElement('span'); s.className = 'msg-sender';
+          left.appendChild(s);
           var right = document.createElement('span'); right.style.display = 'flex'; right.style.gap = '6px'; right.style.alignItems = 'center';
           var otpHit = sent ? null : otpExtractMatch(m.text || '');
           var otp = otpHit ? otpHit.code : '';
@@ -1859,7 +1881,7 @@
             chip.textContent = st.text; chip.className += st.cls;
           }
           right.appendChild(chip);
-          h.appendChild(s); h.appendChild(right);
+          h.appendChild(left); h.appendChild(right);
           var t = document.createElement('div'); t.className = 'msg-time';
           t.textContent = fmtEpoch(sent ? m.sent : m.recv);
           // 列表里长正文折叠到 4 行(点开抽屉看全文)，避免一条长短信占满整屏
@@ -1868,6 +1890,88 @@
           d.appendChild(h); d.appendChild(t); d.appendChild(b); fragment.appendChild(d);
         });
       box.appendChild(fragment);
+
+      if (bar) bar.style.display = 'flex';
+      syncSmsBatchBar(pageArr);
+      if (pager) {
+        pager.style.display = 'flex';
+        var pi = document.getElementById('smsPageInfo');
+        var pb = document.getElementById('smsPrevBtn');
+        var nb = document.getElementById('smsNextBtn');
+        if (pi) pi.textContent = '第 ' + smsPage + ' / ' + totalPages + ' 页（共 ' + arr.length + ' 条）';
+        if (pb) pb.disabled = (smsPage <= 1);
+        if (nb) nb.disabled = (smsPage >= totalPages);
+      }
+    }
+    function syncSmsBatchBar(pageArr) {
+      var list = pageArr || [];
+      var selAll = document.getElementById('smsSelectAll');
+      var cntEl = document.getElementById('smsSelCount');
+      var delBtn = document.getElementById('smsDelSelBtn');
+      var allIds = Object.keys(smsSelected).filter(function(k){ return smsSelected[k]; });
+      var pageAllChecked = list.length > 0 && list.every(function(m){ return !!smsSelected[m.id]; });
+      if (selAll) selAll.checked = pageAllChecked;
+      if (cntEl) cntEl.textContent = '已选 ' + allIds.length + ' 条';
+      if (delBtn) delBtn.disabled = (allIds.length === 0);
+    }
+    function toggleSelectMsg(id, checked) {
+      if (checked) smsSelected[id] = true;
+      else delete smsSelected[id];
+      var arr = window.__msgCache || [];
+      var startIdx = (smsPage - 1) * smsPageSize;
+      syncSmsBatchBar(arr.slice(startIdx, startIdx + smsPageSize));
+    }
+    function toggleSelectAllPage(checked) {
+      var arr = window.__msgCache || [];
+      var startIdx = (smsPage - 1) * smsPageSize;
+      var pageArr = arr.slice(startIdx, startIdx + smsPageSize);
+      pageArr.forEach(function(m){
+        if (checked) smsSelected[m.id] = true;
+        else delete smsSelected[m.id];
+      });
+      renderMessages();
+    }
+    function goSmsPage(delta) {
+      smsPage += delta;
+      renderMessages();
+      var p = document.getElementById('panel-inbox');
+      if (p) p.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    function changeSmsPageSize(v) {
+      smsPageSize = parseInt(v, 10) || 15;
+      smsPage = 1;
+      renderMessages();
+    }
+    function deleteSelectedMsgs() {
+      var ids = Object.keys(smsSelected).filter(function(k){ return smsSelected[k]; });
+      if (!ids.length) return;
+      var sent = (window.__msgBox === 'sent');
+      if (!confirm('确定删除选中的 ' + ids.length + ' 条' + (sent ? '已发送记录？' : '短信？'))) return;
+      var url = '/delete?ids=' + encodeURIComponent(ids.join(',')) + (sent ? '&box=sent' : '');
+      csrfFetch(url, { method: 'POST', cache: 'no-store' }).then(jsonOrThrow).then(function(d) {
+        if (d.success) {
+          smsSelected = {};
+          showToast(d.message || '批量删除成功', 'ok');
+          loadMessages();
+        } else {
+          showToast(d.message || '批量删除失败', 'err');
+        }
+      }).catch(function(e){ showToast('请求失败: ' + e, 'err'); });
+    }
+    function clearAllMsgs() {
+      var sent = (window.__msgBox === 'sent');
+      if (!confirm('确定清空全部' + (sent ? '已发送记录' : '已接收短信') + '？此操作不可恢复。')) return;
+      var url = '/delete?clear=1' + (sent ? '&box=sent' : '');
+      csrfFetch(url, { method: 'POST', cache: 'no-store' }).then(jsonOrThrow).then(function(d) {
+        if (d.success) {
+          smsSelected = {};
+          smsPage = 1;
+          showToast(d.message || '列表已清空', 'ok');
+          loadMessages();
+        } else {
+          showToast(d.message || '清空失败', 'err');
+        }
+      }).catch(function(e){ showToast('请求失败: ' + e, 'err'); });
     }
 
     // ---- System maintenance ----
@@ -2403,13 +2507,26 @@
       h += '<div class="dk">正文长度</div><div class="dv">' + String((m.text || '').length) + ' 字符</div>';
       if (otp) h += '<div class="dk">验证码</div><div class="dv"><span class="otpcode" onclick="copyText(\'' + otp + '\')">' + otp + '</span></div>';
       h += '<div class="dfull">' + formatSmsBodyHtml(m.text || '', otpHit) + '</div><div class="btn-row">';
-      if (!sent) h += '<button class="btn btn-primary btn-sm" onclick="resendMsg(' + id + ')">重发转发</button>';
+      if (!sent) h += '<button class="btn btn-primary btn-sm" id="drawerReply">回复</button>';
+      if (!sent) h += '<button class="btn btn-secondary btn-sm" onclick="resendMsg(' + id + ')">重发转发</button>';
       if (sent) h += '<button class="btn btn-primary btn-sm" id="drawerSendAgain">再发一次</button>';
       h += '<button class="btn btn-danger btn-sm" onclick="deleteMsg(' + id + ', ' + (sent ? 'true' : 'false') + ')">删除</button>';
       h += '<button class="btn btn-secondary btn-sm" id="drawerCopyFull">复制全文</button></div><div class="result-box" id="drawerRes"></div>';
       drawerBody.innerHTML = h;
+      var pureWho = who.replace(/^\[SIM[12][^\]]*\]\s*/, '').replace(/^来电:/, '');
       var cf = document.getElementById('drawerCopyFull'); if (cf) cf.onclick = function(){ copyText(m.text || ''); };
-      var cw = document.getElementById('drawerCopyWho'); if (cw) cw.onclick = function(){ copyText(who); };
+      var cw = document.getElementById('drawerCopyWho'); if (cw) cw.onclick = function(){ copyText(pureWho); };
+      var rp = document.getElementById('drawerReply');
+      if (rp) rp.onclick = function() {
+        closeMsgDrawer();
+        openSmsModal();
+        var s = document.getElementById('smsSlot');
+        var p = document.getElementById('smsPhone');
+        var c = document.getElementById('smsContent');
+        if (s) s.value = (m2Available && who.indexOf('[SIM1') === 0) ? 'sim1' : 'sim2';
+        if (p) p.value = pureWho;
+        if (c) { c.value = ''; updateCount(c); c.focus(); }
+      };
       // 已发送短信一键回填到发送弹窗，改两个字就能再发
       var sa = document.getElementById('drawerSendAgain');
       if (sa) sa.onclick = function() {

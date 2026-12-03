@@ -431,6 +431,14 @@
     .tab-cnt { margin-left: 5px; font: 600 10px/1 var(--mono); color: var(--faint); }
     .msg-tab.active .tab-cnt { color: var(--amber); }
     .msg-body.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+    .msg-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--hairline); border-radius: var(--radius-sm); background: var(--canvas-soft); }
+    .msg-chk-wrap { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--body); cursor: pointer; user-select: none; }
+    .msg-chk { width: 15px; height: 15px; accent-color: var(--amber); cursor: pointer; flex-shrink: 0; }
+    .msg-sel-cnt { font-size: 11px; color: var(--mute); font-family: var(--mono); }
+    .msg-toolbar-actions { display: flex; gap: 6px; margin-left: auto; }
+    .msg-pager { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+    .msg-page-info { font-size: 12px; color: var(--mute); font-family: var(--mono); }
+    .msg-pagesize { width: auto; max-width: 96px; padding: 4px 8px; font-size: 11px; }
 
     /* 推送通道 header 摘要（折叠时可辨识通道内容） */
     .ch-summary { margin-left: 8px; font: 500 11px/1.3 var(--mono); color: var(--faint);

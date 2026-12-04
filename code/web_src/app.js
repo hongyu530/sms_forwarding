@@ -299,10 +299,80 @@
       if (name === 'push') { for (var i = 0; i < 5; i++) { toggleChannel(i); updateTypeHint(i); } setupChannels(); parseFwdRules(); renderRules(); }
       if (name === 'atterm') bindAtTerminal();
     }
+    function syncThemeButtons(theme) {
+      var isDark = (theme === 'dark');
+      var lb = document.getElementById('themeLightBtn'), db = document.getElementById('themeDarkBtn');
+      if (lb) lb.classList.toggle('active', !isDark);
+      if (db) db.classList.toggle('active', isDark);
+      var mb = document.getElementById('mobileThemeBtn');
+      if (mb) mb.textContent = isDark ? '切换浅白' : '切换深色';
+    }
+    function setUiTheme(theme) {
+      theme = (theme === 'dark') ? 'dark' : 'light';
+      if (document.documentElement) document.documentElement.setAttribute('data-theme', theme);
+      try { localStorage.setItem('sms_ui_theme', theme); } catch (e) {}
+      syncThemeButtons(theme);
+    }
+    function toggleUiTheme() {
+      var cur = (document.documentElement && document.documentElement.getAttribute('data-theme')) || 'light';
+      setUiTheme(cur === 'dark' ? 'light' : 'dark');
+    }
+    (function initThemeBtns() {
+      var cur = (document.documentElement && document.documentElement.getAttribute('data-theme')) || 'light';
+      syncThemeButtons(cur);
+    })();
+
+    var NAV_GROUPS = {
+      push: [
+        { panel: 'push', label: '转发设置' },
+        { panel: 'keepalive', label: '保号与定时' }
+      ],
+      settings: [
+        { panel: 'settings', label: '维护与设置' },
+        { panel: 'log', label: '运行日志' },
+        { panel: 'atterm', label: 'AT 终端' }
+      ]
+    };
+    function navGroupOf(name) {
+      if (name === 'push' || name === 'keepalive') return 'push';
+      if (name === 'settings' || name === 'log' || name === 'atterm') return 'settings';
+      return name;
+    }
+    function renderSubnav(name) {
+      var bar = document.getElementById('panelSubnav');
+      if (!bar) return;
+      var grp = navGroupOf(name);
+      var items = NAV_GROUPS[grp];
+      if (!items) {
+        bar.hidden = true;
+        bar.innerHTML = '';
+        return;
+      }
+      bar.hidden = false;
+      bar.innerHTML = '';
+      items.forEach(function(it) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'subnav-btn' + (it.panel === name ? ' active' : '');
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', it.panel === name ? 'true' : 'false');
+        b.textContent = it.label;
+        b.onclick = function() {
+          if (location.hash === '#' + it.panel) switchPanel(it.panel);
+          else location.hash = it.panel;
+        };
+        bar.appendChild(b);
+      });
+    }
     function activateNav(name) {
-      document.querySelectorAll('.sidebar-nav a').forEach(function(a) { a.classList.remove('active'); a.removeAttribute('aria-current'); });
-      var a = document.querySelector('.sidebar-nav a[data-panel="' + name + '"]');
-      if (a) { a.classList.add('active'); a.setAttribute('aria-current', 'page'); }
+      var grp = navGroupOf(name);
+      document.querySelectorAll('.sidebar-nav a, .mobile-nav a').forEach(function(a) {
+        var match = a.dataset && (a.dataset.panel === name || a.dataset.panel === grp);
+        a.classList.toggle('active', !!match);
+        if (match) a.setAttribute('aria-current', 'page');
+        else a.removeAttribute('aria-current');
+      });
+      renderSubnav(name);
     }
     function normalizePanelName(name) {
       name = String(name || '').replace(/^#/, '');
@@ -361,7 +431,7 @@
         host.innerHTML = ''; showToast('页面加载失败: ' + String(e), 'err');
       });
     }
-    document.querySelectorAll('.sidebar-nav a').forEach(function(a) {
+    document.querySelectorAll('.sidebar-nav a, .mobile-nav a').forEach(function(a) {
       a.addEventListener('click', function() {
         var name = normalizePanelName(this.dataset.panel);
         if (location.hash === '#' + name) switchPanel(name);

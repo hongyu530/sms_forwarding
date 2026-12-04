@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SMS Gateway · 瑞士浅白 Apple 风格交互原型</title>
+<style>
+  /* ===== Apple HIG + Swiss Light Minimalism Tokens ===== */
+  :root {
+    color-scheme: light;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+
+    /* 6-Tier Apple Console Type Scale */
+    --fs-page: 20px;
+    --fs-metric: 20px;
+    --fs-card: 15px;
+    --fs-body: 13.5px;
+    --fs-sub: 12px;
+    --fs-micro: 11px;
+
+    --bg: #F5F5F7;
+    --sidebar-bg: rgba(245, 245, 247, 0.82);
+    --surface: #FFFFFF;
+    --surface-2: #F2F2F7;
+    --surface-3: #E5E5EA;
+
+    --border: rgba(0, 0, 0, 0.06);
+    --border-strong: rgba(0, 0, 0, 0.11);
+    --sep: rgba(60, 60, 67, 0.10);
+
+    --text: #1D1D1F;
+    --text-2: #515154;
+    --text-3: #6E6E73;
+
+    --blue: #007AFF;
+    --blue-hover: #0066D6;
+    --blue-soft: rgba(0, 122, 255, 0.10);
+    --green: #34C759;
+    --green-text: #15803D;
+    --green-soft: rgba(52, 199, 89, 0.12);
+    --orange: #FF9500;
+    --orange-text: #B45309;
+    --orange-soft: rgba(255, 149, 0, 0.12);
+    --red: #FF3B30;
+    --red-text: #C81E1E;
+    --red-soft: rgba(255, 59, 48, 0.10);
+    --purple: #AF52DE;
+    --indigo: #5856D6;
+    --teal: #30B0C7;
+
+    --radius-xs: 7px;
+    --radius-sm: 10px;
+    --radius-md: 14px;
+    --radius-lg: 18px;
+    --radius-pill: 999px;
+    --sidebar-w: 240px;
+
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.025);
+    --shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.10), 0 1px 1px rgba(0, 0, 0, 0.05);
+    --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
+  }
+
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0A0A0C;
+    --sidebar-bg: rgba(20, 20, 23, 0.82);
+    --surface: #161618;
+    --surface-2: #202024;
+    --surface-3: #2C2C30;
+
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --sep: rgba(255, 255, 255, 0.09);
+
+    --text: #F5F5F7;
+    --text-2: #A1A1A6;
+    --text-3: #86868B;
+
+    --blue: #0A84FF;
+    --blue-hover: #409CFF;
+    --blue-soft: rgba(10, 132, 255, 0.16);
+    --green: #30D158;
+    --green-text: #4ADE80;
+    --green-soft: rgba(48, 209, 88, 0.16);
+    --orange: #FF9F0A;
+    --orange-text: #FBBF24;
+    --orange-soft: rgba(255, 159, 10, 0.16);
+    --red: #FF453A;
+    --red-text: #F87171;
+    --red-soft: rgba(255, 69, 58, 0.16);
+
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 16px rgba(0, 0, 0, 0.30);
+    --shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.45);
+    --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.65);
+  }
+  [data-theme="dark"] .btn-white { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); }
+  [data-theme="dark"] .btn-white:hover { background: var(--surface-3); }
+  [data-theme="dark"] .btn:not(.btn-primary):not(.btn-danger):not(.btn-white):hover { background: #3A3A3F; }
+  [data-theme="dark"] .msg-search { background: var(--surface-2); }
+  [data-theme="dark"] .dirty-bar { background: rgba(28, 28, 30, 0.88); }
+  [data-theme="dark"] .mobile-nav { background: rgba(22, 22, 24, 0.90); }
+  [data-theme="dark"] .nav-item:hover { background: rgba(255, 255, 255, 0.06); }
+  [data-theme="dark"] .ios-switch span { background: #39393D; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--fs-body);
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--bg);
+    min-height: 100dvh;
+    display: flex;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* ===== macOS Translucent Sidebar ===== */
+  .sidebar {
+    position: fixed;
+    top: 0; left: 0; bottom: 0;
+    width: var(--sidebar-w);
+    background: var(--sidebar-bg);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-right: 1px solid var(--sep);
+    display: flex;
+    flex-direction: column;
+    padding: 20px 14px 16px;
+    z-index: 40;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 8px 18px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--sep);
+  }
+  .brand-appicon {
+    width: 36px; height: 36px;
+    flex-shrink: 0;
+    border-radius: 9px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14), inset 0 0.5px 0 rgba(255, 255, 255, 0.35);
+    display: block;
+  }
+  .brand-title { font-size: var(--fs-card); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; color: var(--text); }
+  .brand-sub { font: 500 var(--fs-micro)/1.2 var(--font-mono); color: var(--text-3); margin-top: 2px; }
+
+  .nav { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+  .nav-sep { height: 1px; background: var(--sep); margin: 10px 8px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    color: var(--text-2);
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 0;
+    background: transparent;
+    width: 100%;
+    text-align: left;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .nav-item:hover { background: rgba(0, 0, 0, 0.045); color: var(--text); }
+  .nav-item.active { background: rgba(0, 122, 255, 0.12); color: var(--blue); font-weight: 600; }
+
+  /* Apple Settings SF-Symbol Badge */
+  .sf-badge {
+    width: 24px; height: 24px;
+    border-radius: 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    color: #FFFFFF;
+  }
+  .sf-badge svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .sf-blue { background: linear-gradient(180deg, #1E90FF 0%, #007AFF 100%); }
+  .sf-green { background: linear-gradient(180deg, #4CD964 0%, #28B84B 100%); }
+  .sf-indigo { background: linear-gradient(180deg, #6E6CE8 0%, #5856D6 100%); }
+  .sf-orange { background: linear-gradient(180deg, #FFA726 0%, #FF8C00 100%); }
+  .sf-gray { background: linear-gradient(180deg, #8E8E93 0%, #636366 100%); }
+  .sf-teal { background: linear-gradient(180deg, #42C5DC 0%, #1CA3BC 100%); }
+
+  .nav-badge {
+    margin-left: auto;
+    font: 600 11px/1 var(--font-mono);
+    padding: 3px 7px;
+    border-radius: var(--radius-pill);
+    background: rgba(0, 0, 0, 0.06);
+    color: var(--text-2);
+  }
+  .nav-item.active .nav-badge { background: var(--blue); color: #FFFFFF; }
+
+  .sidebar-foot {
+    padding-top: 12px;
+    border-top: 1px solid var(--sep);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .device-pill {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font: 500 11.5px/1.2 var(--font-mono);
+    color: var(--text-2);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  }
+
+  /* ===== Main Content ===== */
+  .main {
+    margin-left: var(--sidebar-w);
+    flex: 1;
+    min-width: 0;
+    padding: 32px clamp(24px, 3.5vw, 52px) 100px;
+    max-width: 1180px;
+  }
+  .page { display: none; animation: appleFade 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .page.active { display: block; }
+  @keyframes appleFade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .page-head {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    margin-bottom: 24px;
+  }
+  .page-title { font-size: var(--fs-page); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; color: var(--text); }
+  .page-desc { font-size: var(--fs-sub); color: var(--text-3); margin-top: 4px; }
+
+  .section-label {
+    font-size: 12px; font-weight: 600; color: var(--text-3);
+    letter-spacing: 0.02em;
+    margin: 22px 0 8px 4px;
+  }
+  .section-label:first-of-type { margin-top: 0; }
+
+  /* ===== Apple Buttons ===== */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 16px;
+    border-radius: var(--radius-pill);
+    font: 500 13px/1.2 var(--font-sans);
+    cursor: pointer;
+    border: 0;
+    background: var(--surface-3);
+    color: var(--text);
+    transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover { background: #DCDCE2; }
+  .btn:active { transform: scale(0.975); }
+  .btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .btn-primary {
+    background: var(--blue);
+    color: #FFFFFF;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 122, 255, 0.25);
+  }
+  .btn-primary:hover { background: var(--blue-hover); }
+
+  .btn-white {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  }
+  .btn-white:hover { background: #FAFAFC; border-color: rgba(0, 0, 0, 0.18); }
+
+  .btn-danger {
+    background: var(--red-soft);
+    color: var(--red-text);
+    font-weight: 600;
+  }
+  .btn-danger:hover { background: rgba(255, 59, 48, 0.17); }
+
+  .btn-sm { padding: 6px 12px; font-size: 12px; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  /* ===== Apple Inset Grouped Cards ===== */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+  .card + .card { margin-top: 14px; }
+  .card-head {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--sep);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .card-title { font-size: var(--fs-card); font-weight: 600; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+  .card-body { padding: 18px 20px; }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .mb-16 { margin-bottom: 16px; }
+
+  /* ===== Status Dots & Pills ===== */
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .dot.ok { background: var(--green); }
+  .dot.warn { background: var(--orange); }
+  .dot.off { background: #AEAEB2; }
+  .dot.danger { background: var(--red); }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    font: 600 11px/1.2 var(--font-sans);
+    background: var(--surface-2);
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .pill.ok { background: var(--green-soft); color: var(--green-text); }
+  .pill.blue { background: var(--blue-soft); color: var(--blue); }
+  .pill.warn { background: var(--orange-soft); color: var(--orange-text); }
+
+  /* ===== Health Bar ===== */
+  .health-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 13px 18px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
+    margin-bottom: 16px;
+  }
+  .health-left { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 500; }
+  .health-meta { font: 500 12px/1 var(--font-mono); color: var(--text-3); display: flex; gap: 16px; flex-wrap: wrap; }
+
+  /* ===== OTP Hero ===== */
+  .otp-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;
+    padding: 18px 22px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    margin-bottom: 16px;
+  }
+  .otp-btn {
+    font: 600 var(--fs-metric)/1 var(--font-mono);
+    letter-spacing: 0.10em;
+    color: var(--blue);
+    background: var(--blue-soft);
+    border: 1px solid rgba(0, 122, 255, 0.22);
+    border-radius: var(--radius-sm);
+    padding: 10px 16px;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+  }
+  .otp-btn:hover { background: rgba(0, 122, 255, 0.16); }
+  .otp-btn:active { transform: scale(0.98); }
+
+  /* ===== SIM Signal Bars ===== */
+  .sig-bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 16px; }
+  .sig-bars i { width: 3.5px; border-radius: 2px; background: var(--surface-3); display: block; }
+  .sig-bars i.on { background: var(--green); }
+  .sig-bars i:nth-child(1) { height: 5px; }
+  .sig-bars i:nth-child(2) { height: 8.5px; }
+  .sig-bars i:nth-child(3) { height: 12px; }
+  .sig-bars i:nth-child(4) { height: 16px; }
+
+  .metrics-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--sep); }
+  .mk { font: 500 var(--fs-sub)/1.2 var(--font-sans); color: var(--text-3); }
+  .mv { font: 600 var(--fs-body)/1.3 var(--font-mono); font-variant-numeric: tabular-nums; margin-top: 3px; color: var(--text); }
+
+  /* ===== KPI ===== */
+  .kpi { padding: 16px 18px; }
+  .kpi-k { font-size: var(--fs-sub); color: var(--text-3); font-weight: 500; }
+  .kpi-v { font: 600 var(--fs-metric)/1.2 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; margin-top: 6px; color: var(--text); }
+  .kpi-s { font-size: var(--fs-sub); color: var(--text-3); margin-top: 4px; }
+
+  /* ===== Apple Segmented Control (Tabs & Slot Switcher) ===== */
+  .seg-tabs {
+    display: inline-flex; gap: 2px;
+    padding: 3px;
+    background: var(--surface-3);
+    border-radius: 9px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .seg-tab {
+    border: 0; background: transparent; color: var(--text-2);
+    padding: 6px 14px; border-radius: 7px;
+    font: 500 13px/1.2 var(--font-sans);
+    cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background 0.16s, color 0.16s, box-shadow 0.16s;
+  }
+  .seg-tab:hover { color: var(--text); }
+  .seg-tab.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-seg); }
+
+  .subpane { display: none; animation: appleFade 0.16s ease; }
+  .subpane.active { display: block; }
+
+  /* ===== iOS Inset List Rows & Toggle ===== */
+  .ios-list { padding: 4px 20px; }
+  .ios-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--sep);
+  }
+  .ios-row:last-child { border-bottom: 0; }
+  .ios-row-l { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .ios-label { font-size: var(--fs-body); font-weight: 500; color: var(--text); }
+  .ios-sub { font-size: var(--fs-sub); color: var(--text-3); margin-top: 2px; }
+
+  /* Authentic iOS Switch */
+  .ios-switch { position: relative; width: 44px; height: 26px; flex-shrink: 0; cursor: pointer; display: inline-block; }
+  .ios-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .ios-switch span {
+    position: absolute; inset: 0; border-radius: 999px;
+    background: #D1D1D6;
+    transition: background 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .ios-switch span::before {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22), 0 0 1px rgba(0, 0, 0, 0.12);
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .ios-switch input:checked + span { background: var(--green); }
+  .ios-switch input:checked + span::before { transform: translateX(18px); }
+  .ios-switch input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+  /* ===== Inputs ===== */
+  .input, .select {
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font: 400 13.5px/1.4 var(--font-sans);
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .input.mono { font-family: var(--font-mono); font-size: 13px; }
+  .input:focus, .select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+
+  /* ===== Messages Split View ===== */
+  .msg-split {
+    display: grid;
+    grid-template-columns: 330px minmax(0, 1fr);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+    min-height: 460px;
+  }
+  .msg-list { border-right: 1px solid var(--sep); display: flex; flex-direction: column; }
+  .msg-search { padding: 12px; border-bottom: 1px solid var(--sep); display: flex; gap: 8px; background: #FAFAFC; }
+  .msg-item {
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--sep);
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .msg-item:hover { background: var(--surface-2); }
+  .msg-item.active { background: var(--blue-soft); }
+  .msg-item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .msg-sender { font: 600 13.5px/1.2 var(--font-mono); color: var(--text); }
+  .msg-time { font: 500 11.5px/1 var(--font-mono); color: var(--text-3); }
+  .msg-snippet { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .msg-detail { padding: 24px 26px; display: flex; flex-direction: column; }
+  .msg-bubble {
+    margin-top: 18px;
+    padding: 16px 20px;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--text);
+  }
+
+  /* ===== Terminal (Light-friendly Graphite Console) ===== */
+  .term {
+    background: #1C1C1E;
+    color: #E5E5EA;
+    border-radius: var(--radius-sm);
+    padding: 15px 18px;
+    font: 400 12px/1.8 var(--font-mono);
+    max-height: 230px;
+    overflow: auto;
+  }
+
+  /* ===== Floating Apple Unsaved Bar ===== */
+  .dirty-bar {
+    position: fixed;
+    left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2);
+    bottom: 24px;
+    transform: translate(-50%, 90px);
+    opacity: 0;
+    pointer-events: none;
+    background: rgba(255, 255, 255, 0.90);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-pill);
+    padding: 8px 10px 8px 20px;
+    display: flex; align-items: center; gap: 16px;
+    box-shadow: var(--shadow-float);
+    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s;
+    z-index: 60;
+  }
+  .dirty-bar.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+
+  /* ===== Toast ===== */
+  .toast {
+    position: fixed; top: 20px; right: 24px;
+    padding: 10px 16px;
+    border-radius: var(--radius-pill);
+    background: rgba(29, 29, 31, 0.92);
+    color: #FFFFFF;
+    backdrop-filter: blur(12px);
+    box-shadow: var(--shadow-float);
+    font-size: 13px; font-weight: 500;
+    opacity: 0; transform: translateY(-8px); pointer-events: none;
+    transition: opacity 0.18s, transform 0.18s;
+    z-index: 80;
+  }
+  .toast.show { opacity: 1; transform: none; }
+
+  /* ===== Mobile iOS Tab Bar ===== */
+  .mobile-nav { display: none; }
+  @media (max-width: 840px) {
+    .sidebar { display: none; }
+    .main { margin-left: 0; padding: 20px 16px 96px; }
+    .grid-2, .grid-3, .msg-split { grid-template-columns: 1fr; }
+    .msg-list { border-right: 0; border-bottom: 1px solid var(--sep); }
+    .dirty-bar { left: 50%; bottom: 76px; }
+    .mobile-nav {
+      display: grid; grid-template-columns: repeat(5, 1fr);
+      position: fixed; left: 0; right: 0; bottom: 0;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-top: 1px solid var(--sep);
+      padding: 6px 4px env(safe-area-inset-bottom, 6px);
+      z-index: 50;
+    }
+    .mobile-nav button {
+      border: 0; background: transparent; color: var(--text-3);
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      padding: 5px 4px; font-size: 10.5px; font-weight: 500; cursor: pointer;
+    }
+    .mobile-nav button svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .mobile-nav button.active { color: var(--blue); font-weight: 600; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="brand">
+    <!-- 原创 Apple 风格 App Icon（支持左下角 3 款实时对比） -->
+    <div id="brandIconHost" style="width:36px;height:36px;flex-shrink:0;"></div>
+    <div>
+      <div class="brand-title">SMS Gateway</div>
+      <div class="brand-sub">DUAL-4G · eSIM</div>
+    </div>
+  </div>
+
+  <nav class="nav" aria-label="主导航">
+    <button class="nav-item active" data-page="overview" onclick="go('overview')">
+      <span class="sf-badge sf-blue"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span>
+      <span>概览</span>
+    </button>
+    <button class="nav-item" data-page="messages" onclick="go('messages')">
+      <span class="sf-badge sf-green"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+      <span>短信</span>
+      <span class="nav-badge">44</span>
+    </button>
+    <button class="nav-item" data-page="network" onclick="go('network')">
+      <span class="sf-badge sf-teal"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 10h6M9 14h6"/></svg></span>
+      <span>卡槽与网络</span>
+    </button>
+    <button class="nav-item" data-page="automation" onclick="go('automation')">
+      <span class="sf-badge sf-indigo"><svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></span>
+      <span>转发与保号</span>
+    </button>
+    <div class="nav-sep"></div>
+    <button class="nav-item" data-page="system" onclick="go('system')">
+      <span class="sf-badge sf-gray"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+      <span>系统</span>
+    </button>
+  </nav>
+
+  <div class="sidebar-foot">
+    <div class="seg-tabs" style="margin:0;width:100%;display:grid;grid-template-columns:1fr 1fr;">
+      <button class="seg-tab active" id="thLight" style="justify-content:center;padding:5px 8px;font-size:12px;" onclick="setTheme('light')">瑞士浅白</button>
+      <button class="seg-tab" id="thDark" style="justify-content:center;padding:5px 8px;font-size:12px;" onclick="setTheme('dark')">炭黑深色</button>
+    </div>
+    <div class="device-pill">
+      <span style="display:flex;align-items:center;gap:7px;"><span class="dot ok"></span>sms.local</span>
+      <span style="color:var(--text-3);">v1.1.8</span>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+
+  <!-- ==================== 1. 概览 ==================== -->
+  <section class="page active" id="page-overview">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">概览</h1>
+        <p class="page-desc">双卡 4G 网关运行状态与最新验证码</p>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-white" onclick="toast('已刷新双卡信号与状态')">
+          <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          刷新
+        </button>
+        <button class="btn btn-primary" onclick="go('messages')">
+          <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          写短信
+        </button>
+      </div>
+    </div>
+
+    <div class="health-bar">
+      <div class="health-left">
+        <span class="dot ok"></span>
+        <span>设备运行正常 · SIM1 已注网并开启 Telegram 转发</span>
+      </div>
+      <div class="health-meta">
+        <span>WiFi -58 dBm</span>
+        <span>运行 14天 6小时</span>
+        <span>41.2 °C</span>
+      </div>
+    </div>
+
+    <div class="otp-card">
+      <div style="min-width:0;flex:1;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+          <span class="pill ok">SIM1 主号</span>
+          <span style="font:600 13.5px/1 var(--font-mono);">+44 7700 900456</span>
+          <span style="font-size:12px;color:var(--text-3);">2 分钟前</span>
+        </div>
+        <div style="color:var(--text-2);font-size:13.5px;">Your verification code is 482913. Valid for 5 minutes. Do not share with anyone.</div>
+      </div>
+      <button class="otp-btn" onclick="copyCode('482913')" title="点击复制验证码">482913</button>
+    </div>
+
+    <div class="grid-2 mb-16">
+      <div class="card">
+        <div class="card-body">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="dot ok"></span>
+                <span style="font-size:var(--fs-card);font-weight:600;letter-spacing:-0.01em;">SIM1 · 主号</span>
+                <span class="pill ok">漫游已注网</span>
+              </div>
+              <div style="font:500 var(--fs-sub)/1.4 var(--font-mono);color:var(--text-3);margin-top:4px;">+63 952 408 2982 · China Mobile</div>
+            </div>
+            <div class="sig-bars" title="信号良好 (CSQ 24)">
+              <i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i>
+            </div>
+          </div>
+          <div class="metrics-row">
+            <div><div class="mk">RSRP</div><div class="mv">-86 dBm</div></div>
+            <div><div class="mk">SINR</div><div class="mv">18.4 dB</div></div>
+            <div><div class="mk">蜂窝流量</div><div class="mv" style="color:var(--text-3);">已关闭</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-body">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="dot off"></span>
+                <span style="font-size:var(--fs-card);font-weight:600;letter-spacing:-0.01em;">SIM2 · 副号</span>
+                <span class="pill">未插卡</span>
+              </div>
+              <div style="font-size:var(--fs-sub);color:var(--text-3);margin-top:4px;">卡槽空闲 · 每日体检已自动跳过</div>
+            </div>
+            <div class="sig-bars" title="未插卡">
+              <i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+          <div class="metrics-row">
+            <div><div class="mk">RSRP</div><div class="mv" style="color:var(--text-3);">--</div></div>
+            <div><div class="mk">SINR</div><div class="mv" style="color:var(--text-3);">--</div></div>
+            <div><div class="mk">蜂窝流量</div><div class="mv" style="color:var(--text-3);">--</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-3 mb-16">
+      <div class="card kpi">
+        <div class="kpi-k">累计转发短信</div>
+        <div class="kpi-v">128</div>
+        <div class="kpi-s">成功率 100% · 待发队列 0</div>
+      </div>
+      <div class="card kpi">
+        <div class="kpi-k">本地收件箱</div>
+        <div class="kpi-v">44</div>
+        <div class="kpi-s">最近收信：2 分钟前</div>
+      </div>
+      <div class="card kpi">
+        <div class="kpi-k">转发通道</div>
+        <div class="kpi-v">1 在线</div>
+        <div class="kpi-s">Telegram Bot · HTTP 200</div>
+      </div>
+    </div>
+
+    <details class="card">
+      <summary class="card-head" style="cursor:pointer;list-style:none;">
+        <span class="card-title">硬件与网络详情（IMEI / ICCID / WiFi / 内存）</span>
+        <span style="font-size:12.5px;color:var(--blue);font-weight:500;">展开查看</span>
+      </summary>
+      <div class="card-body">
+        <div class="grid-3">
+          <div><div class="mk">IP 地址</div><div class="mv">192.168.0.158</div></div>
+          <div><div class="mk">空闲堆内存</div><div class="mv">112.4 KB</div></div>
+          <div><div class="mk">主控固件</div><div class="mv">IDF v1.1.8</div></div>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <!-- ==================== 2. 短信 ==================== -->
+  <section class="page" id="page-messages">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">短信</h1>
+        <p class="page-desc">双卡收发记录 · 验证码自动识别与一键复制</p>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-white" onclick="toast('已刷新短信列表')">刷新</button>
+        <button class="btn btn-primary" onclick="toast('这里将打开发短信弹窗')">写短信</button>
+      </div>
+    </div>
+
+    <div class="msg-split">
+      <div class="msg-list">
+        <div class="msg-search">
+          <input class="input" placeholder="搜索号码或正文…">
+          <select class="select" style="width:100px;">
+            <option>全部</option>
+            <option>SIM1</option>
+            <option>SIM2</option>
+          </select>
+        </div>
+        <div class="msg-item active" onclick="pickMsg(this, '+44 7700 900456', '2026-12-04 23:40', 'Your verification code is 482913. Valid for 5 minutes. Do not share with anyone.', '482913')">
+          <div class="msg-item-top"><span class="msg-sender">+44 7700 900456</span><span class="msg-time">23:40</span></div>
+          <div class="msg-snippet">Your verification code is 482913. Valid for 5 minutes...</div>
+        </div>
+        <div class="msg-item" onclick="pickMsg(this, '10086', '2026-12-04 18:12', '【中国移动】您本月已用流量 0.00 MB，当前话费余额 86.50 元。', '')">
+          <div class="msg-item-top"><span class="msg-sender">10086</span><span class="msg-time">18:12</span></div>
+          <div class="msg-snippet">【中国移动】您本月已用流量 0.00 MB，当前话费余额...</div>
+        </div>
+        <div class="msg-item" onclick="pickMsg(this, 'Google', '2026-12-03 09:05', 'G-904218 is your Google verification code.', '904218')">
+          <div class="msg-item-top"><span class="msg-sender">Google</span><span class="msg-time">昨天</span></div>
+          <div class="msg-snippet">G-904218 is your Google verification code.</div>
+        </div>
+      </div>
+      <div class="msg-detail">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div style="font:600 var(--fs-card)/1.2 var(--font-mono);" id="dSender">+44 7700 900456</div>
+            <div style="font-size:var(--fs-sub);color:var(--text-3);margin-top:4px;" id="dTime">2026-12-04 23:40 · SIM1 主号 · 已转发至 Telegram</div>
+          </div>
+          <button class="btn btn-primary btn-sm" id="dCopyBtn" onclick="copyCode(this.dataset.code || '482913')" data-code="482913">复制验证码 482913</button>
+        </div>
+        <div class="msg-bubble" id="dBody">Your verification code is 482913. Valid for 5 minutes. Do not share with anyone.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 3. 卡槽与网络 ==================== -->
+  <section class="page" id="page-network">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">卡槽与网络</h1>
+        <p class="page-desc">双卡蜂窝设置、eSIM 本地管理、WiFi 连接与运营商工具</p>
+      </div>
+    </div>
+
+    <div class="seg-tabs" role="tablist">
+      <button class="seg-tab active" onclick="subTab('net','cell',this)">蜂窝卡槽</button>
+      <button class="seg-tab" onclick="subTab('net','esim',this)">eSIM 管理</button>
+      <button class="seg-tab" onclick="subTab('net','wifi',this)">WiFi</button>
+      <button class="seg-tab" onclick="subTab('net','call',this)">呼叫转移与测试</button>
+    </div>
+
+    <div class="subpane active" id="net-cell">
+      <div class="seg-tabs" style="margin-bottom:14px;">
+        <button class="seg-tab active" onclick="toast('当前编辑：SIM1 主号');toggleSeg(this)"><span class="dot ok"></span>SIM1 主号</button>
+        <button class="seg-tab" onclick="toast('当前编辑：SIM2 副号');toggleSeg(this)"><span class="dot off"></span>SIM2 副号</button>
+      </div>
+      <div class="card">
+        <div class="ios-list">
+          <div class="ios-row">
+            <div>
+              <div class="ios-label">允许蜂窝数据（流量）</div>
+              <div class="ios-sub">经 WiFi 转发时建议关闭，保持零流量消耗</div>
+            </div>
+            <label class="ios-switch"><input type="checkbox" onchange="markDirty()"><span></span></label>
+          </div>
+          <div class="ios-row">
+            <div>
+              <div class="ios-label">允许数据漫游</div>
+              <div class="ios-sub">仅控制数据 PDP，不影响漫游短信接收</div>
+            </div>
+            <label class="ios-switch"><input type="checkbox" onchange="markDirty()"><span></span></label>
+          </div>
+          <div class="ios-row">
+            <div style="flex:1;max-width:340px;">
+              <div class="ios-label" style="margin-bottom:6px;">本机号码 / 备注</div>
+              <input class="input mono" value="+63 952 408 2982" oninput="markDirty()">
+            </div>
+          </div>
+        </div>
+      </div>
+      <details class="card" style="margin-top:14px;">
+        <summary class="card-head" style="cursor:pointer;list-style:none;">
+          <span class="card-title">高级蜂窝选项（APN / 运营商 PLMN 锁定 / PIN·PUK）</span>
+          <span style="font-size:12.5px;color:var(--blue);font-weight:500;">展开</span>
+        </summary>
+        <div class="card-body grid-2">
+          <div><div class="mk" style="margin-bottom:6px;">APN</div><input class="input mono" placeholder="留空自动（如 cmnet）" oninput="markDirty()"></div>
+          <div><div class="mk" style="margin-bottom:6px;">运营商 PLMN</div><input class="input mono" placeholder="留空自动注册（推荐）" oninput="markDirty()"></div>
+        </div>
+      </details>
+    </div>
+
+    <div class="subpane" id="net-esim">
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">eSIM Profile 列表</span>
+          <div class="btn-row">
+            <button class="btn btn-white btn-sm" onclick="toast('正在读取 eSIM EID 与列表')">刷新列表</button>
+            <button class="btn btn-primary btn-sm" onclick="toast('展开 LPA 激活码下载框')">下载 eSIM</button>
+          </div>
+        </div>
+        <div class="ios-list">
+          <div class="ios-row">
+            <div>
+              <div class="ios-label" style="display:flex;align-items:center;gap:8px;">BeeSIM 主号 <span class="pill ok">已启用</span></div>
+              <div class="ios-sub" style="font-family:var(--font-mono);">ICCID 8986 **** **** 2982</div>
+            </div>
+            <div class="btn-row"><button class="btn btn-sm" onclick="toast('修改 Profile 昵称')">重命名</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="subpane" id="net-wifi">
+      <div class="card">
+        <div class="ios-list">
+          <div class="ios-row">
+            <div>
+              <div class="ios-label" style="display:flex;align-items:center;gap:8px;">connecting <span class="pill ok">已连接</span></div>
+              <div class="ios-sub" style="font-family:var(--font-mono);">192.168.0.158 · RSSI -58 dBm · 备用网络 1 组</div>
+            </div>
+            <button class="btn btn-white btn-sm" onclick="toast('正在重新连接 WiFi')">重连</button>
+          </div>
+          <div class="ios-row">
+            <div>
+              <div class="ios-label">连接新网络 / 管理历史 WiFi</div>
+              <div class="ios-sub">最多保存 5 组，自动选择在场信号最好的网络</div>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="toast('开始扫描附近 WiFi')">扫描周边</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="subpane" id="net-call">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><span class="card-title">运营商呼叫转移</span></div>
+          <div class="card-body">
+            <div style="margin-bottom:10px;"><div class="mk" style="margin-bottom:5px;">目标号码</div><input class="input mono" placeholder="例如 13800138000"></div>
+            <div class="btn-row">
+              <button class="btn btn-primary btn-sm" onclick="toast('开启呼叫转移')">开启</button>
+              <button class="btn btn-danger btn-sm" onclick="toast('关闭呼叫转移')">关闭</button>
+              <button class="btn btn-sm" onclick="toast('查询当前呼转状态')">查询</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span class="card-title">蜂窝连通性测试</span></div>
+          <div class="card-body">
+            <div style="margin-bottom:10px;"><div class="mk" style="margin-bottom:5px;">USSD 查询</div><input class="input mono" placeholder="如 *122# 或 *#1345#"></div>
+            <div class="btn-row">
+              <button class="btn btn-white btn-sm" onclick="toast('发送 USSD 查询')">发送 USSD</button>
+              <button class="btn btn-white btn-sm" onclick="toast('执行 HTTP Payload 测试')">HTTP Payload 测试</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 4. 转发与保号 ==================== -->
+  <section class="page" id="page-automation">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">转发与保号</h1>
+        <p class="page-desc">拨动任意开关体验底部“统一浮动保存栏”，告别满屏蓝色大保存按钮</p>
+      </div>
+    </div>
+
+    <div class="seg-tabs" role="tablist">
+      <button class="seg-tab active" onclick="subTab('auto','channels',this)">转发通道</button>
+      <button class="seg-tab" onclick="subTab('auto','rules',this)">分流与安全</button>
+      <button class="seg-tab" onclick="subTab('auto','keepalive',this)">保号与定时</button>
+    </div>
+
+    <div class="subpane active" id="auto-channels">
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">推送与通知</span>
+          <button class="btn btn-primary btn-sm" onclick="toast('添加新推送通道')">+ 添加通道</button>
+        </div>
+        <div class="ios-list">
+          <div class="ios-row">
+            <div class="ios-row-l">
+              <span class="sf-badge sf-blue"><svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></span>
+              <div>
+                <div class="ios-label" style="display:flex;align-items:center;gap:8px;">Telegram Bot <span class="pill ok">正常</span></div>
+                <div class="ios-sub">最近推送 HTTP 200 · 点击配置密钥与代理</div>
+              </div>
+            </div>
+            <label class="ios-switch"><input type="checkbox" checked onchange="markDirty()"><span></span></label>
+          </div>
+          <div class="ios-row">
+            <div class="ios-row-l">
+              <span class="sf-badge sf-orange"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22,6 12,13 2,6"/></svg></span>
+              <div>
+                <div class="ios-label">邮件通知 (SMTP)</div>
+                <div class="ios-sub">未配置发件服务器</div>
+              </div>
+            </div>
+            <label class="ios-switch"><input type="checkbox" onchange="markDirty()"><span></span></label>
+          </div>
+          <div class="ios-row">
+            <div class="ios-row-l">
+              <span class="sf-badge sf-green"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72"/></svg></span>
+              <div>
+                <div class="ios-label">来电通知</div>
+                <div class="ios-sub">有来电时仅推送主叫号码，不接听也不回拨</div>
+              </div>
+            </div>
+            <label class="ios-switch"><input type="checkbox" checked onchange="markDirty()"><span></span></label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="subpane" id="auto-rules">
+      <div class="card">
+        <div class="ios-list">
+          <div class="ios-row">
+            <div><div class="ios-label">转发分流规则</div><div class="ios-sub">按发件人 / 关键词 / 正则路由至指定通道或丢弃</div></div>
+            <button class="btn btn-white btn-sm" onclick="toast('添加转发规则')">+ 添加规则</button>
+          </div>
+          <div class="ios-row">
+            <div><div class="ios-label">号码黑名单</div><div class="ios-sub">黑名单号码的短信与来电将被自动忽略</div></div>
+            <button class="btn btn-white btn-sm" onclick="toast('编辑号码黑名单')">编辑</button>
+          </div>
+          <div class="ios-row">
+            <div><div class="ios-label">管理员手机号</div><div class="ios-sub">支持短信远程发送 SMS: 或 RESET 指令</div></div>
+            <button class="btn btn-white btn-sm" onclick="toast('设置管理员号码')">设置</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="subpane" id="auto-keepalive">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">SIM 保号</span>
+            <span class="pill blue">剩余 162 天</span>
+          </div>
+          <div class="ios-list">
+            <div class="ios-row">
+              <div><div class="ios-label">启用自动保号</div><div class="ios-sub">每 175 天自动执行，支持 eSIM 自动切卡</div></div>
+              <label class="ios-switch"><input type="checkbox" checked onchange="markDirty()"><span></span></label>
+            </div>
+            <div class="ios-row">
+              <div class="btn-row">
+                <button class="btn btn-primary btn-sm" onclick="toast('立即执行一次保号动作')">立即执行</button>
+                <button class="btn btn-sm" onclick="toast('已重置保号基准日')">重置基准日</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span class="card-title">每日系统任务</span></div>
+          <div class="ios-list">
+            <div class="ios-row">
+              <div><div class="ios-label">每日定时重启</div><div class="ios-sub">04:00 同步复位双模组</div></div>
+              <label class="ios-switch"><input type="checkbox" checked onchange="markDirty()"><span></span></label>
+            </div>
+            <div class="ios-row">
+              <div><div class="ios-label">双卡短信组件体检</div><div class="ios-sub">04:00 自动体检（空卡槽自动跳过）</div></div>
+              <label class="ios-switch"><input type="checkbox" checked onchange="markDirty()"><span></span></label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 5. 系统 ==================== -->
+  <section class="page" id="page-system">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">系统</h1>
+        <p class="page-desc">设备维护、升级备份、基础设置与极客排障终端</p>
+      </div>
+    </div>
+
+    <div class="seg-tabs" role="tablist">
+      <button class="seg-tab active" onclick="subTab('sys','maint',this)">设备维护与升级</button>
+      <button class="seg-tab" onclick="subTab('sys','basic',this)">基础设置</button>
+      <button class="seg-tab" onclick="subTab('sys','diag',this)">日志与 AT 终端</button>
+    </div>
+
+    <div class="subpane active" id="sys-maint">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><span class="card-title">4G 模组控制</span></div>
+          <div class="card-body">
+            <div class="seg-tabs" style="margin-bottom:14px;">
+              <button class="seg-tab active" id="demoSlot1" onclick="pickSlot(1)"><span class="dot ok"></span>SIM1 主号</button>
+              <button class="seg-tab" id="demoSlot2" onclick="pickSlot(2)"><span class="dot off"></span>SIM2 副号</button>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-white" onclick="toast('已排队重启 SIM'+demoSlot+' 模组')">重启模组</button>
+              <button class="btn btn-white" onclick="toast('已切换 SIM'+demoSlot+' 飞行模式')">切换飞行模式</button>
+              <button class="btn" onclick="toast('SIM'+demoSlot+'：全功能模式 (CFUN=1)')">查状态</button>
+            </div>
+            <p style="font-size:12px;color:var(--text-3);margin-top:12px;">AT 正常时走软重启，AT 无响应时尝试脉冲拉起；飞行模式在模组重启后自动恢复。</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span class="card-title">整机与固件</span></div>
+          <div class="ios-list">
+            <div class="ios-row">
+              <div><div class="ios-label">整机电源</div><div class="ios-sub">重启时同步复位双模组</div></div>
+              <div class="btn-row">
+                <button class="btn btn-white btn-sm" onclick="toast('准备重启设备')">重启设备</button>
+                <button class="btn btn-danger btn-sm" onclick="toast('需二次确认：恢复出厂')">恢复出厂</button>
+              </div>
+            </div>
+            <div class="ios-row">
+              <div><div class="ios-label">固件升级 (OTA)</div><div class="ios-sub">当前版本 IDF v1.1.8</div></div>
+              <button class="btn btn-primary btn-sm" onclick="toast('选择 .bin 固件上传')">上传升级</button>
+            </div>
+            <div class="ios-row">
+              <div><div class="ios-label">配置备份 / 恢复</div><div class="ios-sub">支持脱敏导出与完整导入</div></div>
+              <div class="btn-row">
+                <button class="btn btn-sm" onclick="toast('导出脱敏配置')">导出</button>
+                <button class="btn btn-sm" onclick="toast('导入配置备份')">导入</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="subpane" id="sys-basic">
+      <div class="card">
+        <div class="ios-list">
+          <div class="ios-row">
+            <div><div class="ios-label">NET 指示灯</div><div class="ios-sub">控制两颗 4G 模组的网络闪烁指示灯</div></div>
+            <label class="ios-switch"><input type="checkbox" onchange="markDirty()"><span></span></label>
+          </div>
+          <div class="ios-row">
+            <div><div class="ios-label">设备时间与 NTP</div><div class="ios-sub">UTC+8 · ntp.aliyun.com</div></div>
+            <button class="btn btn-white btn-sm" onclick="toast('已触发 NTP 立即校时')">立即校时</button>
+          </div>
+          <div class="ios-row">
+            <div><div class="ios-label">局域网域名 (mDNS)</div><div class="ios-sub">http://sms.local</div></div>
+            <button class="btn btn-white btn-sm" onclick="toast('修改主机名')">修改</button>
+          </div>
+          <div class="ios-row">
+            <div><div class="ios-label">管理账号与密码</div><div class="ios-sub">当前账号：admin</div></div>
+            <button class="btn btn-white btn-sm" onclick="toast('修改登录凭据')">修改</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="subpane" id="sys-diag">
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">实时运行日志</span>
+          <div class="btn-row">
+            <button class="btn btn-white btn-sm" onclick="toast('已复制全部日志')">复制</button>
+            <button class="btn btn-white btn-sm" onclick="toast('打开 AT 指令终端')">AT 终端</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="term">ESP-IDF 迁移版启动: 1.1.8
+WiFi 已连接，IP=192.168.0.158
+NTP 时间同步成功：2026-12-04 22:53:09
+[SIM1] 蜂窝设置已应用(成功): reg=5 data=off roaming=off apn=auto
+[SIM1] 模组 AT 及短信存储/PDU 接收已就绪
+每日短信体检跳过：SIM2 未插卡（absent）</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- iOS Mobile Bottom Tab Bar (5 Tabs) -->
+<nav class="mobile-nav" aria-label="移动端导航">
+  <button class="active" data-page="overview" onclick="go('overview')"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>概览</button>
+  <button data-page="messages" onclick="go('messages')"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>短信</button>
+  <button data-page="network" onclick="go('network')"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 10h6M9 14h6"/></svg>网络</button>
+  <button data-page="automation" onclick="go('automation')"><svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>转发</button>
+  <button data-page="system" onclick="go('system')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3"/></svg>系统</button>
+</nav>
+
+<!-- Apple Floating Unsaved Bar -->
+<div class="dirty-bar" id="dirtyBar">
+  <span style="font-size:13px;font-weight:500;color:var(--text);">有未保存的更改</span>
+  <div class="btn-row">
+    <button class="btn btn-sm" onclick="clearDirty('已放弃更改')">放弃</button>
+    <button class="btn btn-primary btn-sm" onclick="clearDirty('配置已保存并生效')">保存</button>
+  </div>
+</div>
+
+<div class="toast" id="toastEl"></div>
+
+<script>
+  var demoSlot = 1;
+  var toastTimer = null;
+  function toast(msg) {
+    var el = document.getElementById('toastEl');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove('show'); }, 2200);
+  }
+  function go(page) {
+    document.querySelectorAll('.page').forEach(function(p){ p.classList.toggle('active', p.id === 'page-' + page); });
+    document.querySelectorAll('[data-page]').forEach(function(b){ b.classList.toggle('active', b.dataset.page === page); });
+  }
+  function subTab(prefix, name, btn) {
+    var group = btn.parentElement;
+    group.querySelectorAll('.seg-tab').forEach(function(t){ t.classList.remove('active'); });
+    btn.classList.add('active');
+    document.querySelectorAll('[id^="' + prefix + '-"]').forEach(function(el){
+      el.classList.toggle('active', el.id === prefix + '-' + name);
+    });
+  }
+  function toggleSeg(btn) {
+    btn.parentElement.querySelectorAll('.seg-tab').forEach(function(t){ t.classList.remove('active'); });
+    btn.classList.add('active');
+  }
+  function copyCode(code) {
+    if (navigator.clipboard) navigator.clipboard.writeText(code).catch(function(){});
+    toast('已复制验证码：' + code);
+  }
+  function pickMsg(row, sender, time, body, code) {
+    document.querySelectorAll('.msg-item').forEach(function(r){ r.classList.remove('active'); });
+    row.classList.add('active');
+    document.getElementById('dSender').textContent = sender;
+    document.getElementById('dTime').textContent = time + ' · SIM1 主号 · 已转发至 Telegram';
+    document.getElementById('dBody').textContent = body;
+    var btn = document.getElementById('dCopyBtn');
+    if (code) {
+      btn.style.display = '';
+      btn.dataset.code = code;
+      btn.textContent = '复制验证码 ' + code;
+    } else {
+      btn.style.display = 'none';
+    }
+  }
+  function pickSlot(s) {
+    demoSlot = s;
+    document.getElementById('demoSlot1').classList.toggle('active', s === 1);
+    document.getElementById('demoSlot2').classList.toggle('active', s === 2);
+  }
+  function markDirty() {
+    document.getElementById('dirtyBar').classList.add('show');
+  }
+  function clearDirty(msg) {
+    document.getElementById('dirtyBar').classList.remove('show');
+    toast(msg);
+  }
+  function setTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    document.getElementById('thLight').classList.toggle('active', t === 'light');
+    document.getElementById('thDark').classList.toggle('active', t === 'dark');
+  }
+  var LOGOS = {
+    // 方案 1：Apple 通透蓝渐变 + 双层半透明几何卡片与跃出中继箭头（双卡转发隐喻）
+    1: '<svg class="brand-appicon" viewBox="0 0 64 64" aria-hidden="true">' +
+       '<defs><linearGradient id="l1bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38A3FF"/><stop offset="100%" stop-color="#0066E6"/></linearGradient></defs>' +
+       '<rect width="64" height="64" rx="15" fill="url(#l1bg)"/>' +
+       '<rect x="13" y="21" width="26" height="20" rx="6" fill="rgba(255,255,255,0.34)"/>' +
+       '<rect x="23" y="16" width="28" height="22" rx="6.5" fill="rgba(255,255,255,0.94)"/>' +
+       '<path d="M31 27 H43 M38.5 22.5 L43.5 27 L38.5 31.5" fill="none" stroke="#0066E6" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+       '<path d="M23 44 C28 48.5 36 48.5 41 44" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2.6" stroke-linecap="round"/>' +
+       '</svg>',
+    // 方案 2：Apple 陶瓷浅银底 + 同心信号扇弧与极简中心节点（精工硬件感）
+    2: '<svg class="brand-appicon" viewBox="0 0 64 64" aria-hidden="true">' +
+       '<defs><linearGradient id="l2bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#E5E7EB"/></linearGradient></defs>' +
+       '<rect width="64" height="64" rx="15" fill="url(#l2bg)"/>' +
+       '<path d="M20 44 A22 22 0 0 1 44 20" fill="none" stroke="rgba(0,122,255,0.28)" stroke-width="4.5" stroke-linecap="round"/>' +
+       '<path d="M27 44 A15 15 0 0 1 44 27" fill="none" stroke="rgba(0,122,255,0.62)" stroke-width="4.5" stroke-linecap="round"/>' +
+       '<path d="M34 44 A8 8 0 0 1 44 34" fill="none" stroke="#007AFF" stroke-width="4.5" stroke-linecap="round"/>' +
+       '<circle cx="44" cy="44" r="4.2" fill="#34C759"/>' +
+       '<circle cx="20" cy="20" r="3.5" fill="#1D1D1F"/>' +
+       '</svg>',
+    // 方案 3：Apple 翡翠绿消息渐变 + 极简双叶折返流光（iOS Messages 同源感）
+    3: '<svg class="brand-appicon" viewBox="0 0 64 64" aria-hidden="true">' +
+       '<defs><linearGradient id="l3bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5CE075"/><stop offset="100%" stop-color="#22B14C"/></linearGradient></defs>' +
+       '<rect width="64" height="64" rx="15" fill="url(#l3bg)"/>' +
+       '<path d="M16 28 C16 20.5 23 15 32 15 C41 15 48 20.5 48 28 C48 35.5 41 41 32 41 C29.7 41 27.5 40.6 25.5 39.9 L18 44.5 L20.2 37.2 C17.5 34.8 16 31.6 16 28 Z" fill="rgba(255,255,255,0.95)"/>' +
+       '<path d="M25 28 H38 M33.5 23.5 L38.5 28 L33.5 32.5" fill="none" stroke="#22B14C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
+       '</svg>'
+  };
+  document.getElementById('brandIconHost').innerHTML = LOGOS[3];
+</script>
+</body>
+</html>

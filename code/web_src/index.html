@@ -1,40 +1,59 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SMS Forwarding</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%2222%2028%20210%20210%22%3E%3Cstyle%3Esvg%7Bcolor%3A%23111%7D%40media%28prefers-color-scheme%3Adark%29%7Bsvg%7Bcolor%3Awhite%7D%7D%3C%2Fstyle%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cpath%20d%3D%22M73%2042%20H183%20C204%2042%20219%2057%20219%2080%20V146%20C219%20169%20203%20184%20180%20184%20H113%20L72%20216%20V184%20H73%20C50%20184%2035%20168%2035%20145%20V81%20C35%2058%2050%2042%2073%2042Z%22%20stroke-width%3D%2215.8%22%2F%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cpath%20d%3D%22M75%20114%20H165%22%20stroke-width%3D%2219%22%2F%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cpath%20d%3D%22M138%2085%20L168%20114%20L138%20143%22%20stroke-width%3D%2219%22%2F%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cpath%20d%3D%22M76%20145%20H105%22%20stroke-width%3D%2210%22%20opacity%3D%220.7%22%2F%3E%0A%20%20%20%20%20%20%20%20%3C%2Fg%3E%3C%2Fsvg%3E">
+  <title>SMS Gateway · 短信转发器</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%235CE075%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%2322B14C%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22url(%23g)%22%2F%3E%3Cpath%20d%3D%22M16%2028%20C16%2020.5%2023%2015%2032%2015%20C41%2015%2048%2020.5%2048%2028%20C48%2035.5%2041%2041%2032%2041%20C29.7%2041%2027.5%2040.6%2025.5%2039.9%20L18%2044.5%20L20.2%2037.2%20C17.5%2034.8%2016%2031.6%2016%2028%20Z%22%20fill%3D%22%23fff%22%2F%3E%3Cpath%20d%3D%22M25%2028%20H38%20M33.5%2023.5%20L38.5%2028%20L33.5%2032.5%22%20fill%3D%22none%22%20stroke%3D%22%2322B14C%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E">
+  <script>(function(){try{var t=localStorage.getItem('sms_ui_theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
   <link rel="stylesheet" href="/assets/app.css?v={{ASSET_HASH}}">
 </head>
 <body>
 <aside class="sidebar">
     <div class="sidebar-brand">
-      <svg class="brand-logo" viewBox="22 28 210 210" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M73 42 H183 C204 42 219 57 219 80 V146 C219 169 203 184 180 184 H113 L72 216 V184 H73 C50 184 35 168 35 145 V81 C35 58 50 42 73 42Z" stroke-width="15.8"/>
-          <path d="M75 114 H165" stroke-width="19"/>
-          <path d="M138 85 L168 114 L138 143" stroke-width="19"/>
-          <path d="M76 145 H105" stroke-width="10" opacity="0.7"/>
-        </g></svg>
+      <svg class="brand-logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+        <defs><linearGradient id="smsLogoBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5CE075"/><stop offset="100%" stop-color="#22B14C"/></linearGradient></defs>
+        <rect width="64" height="64" rx="15" fill="url(#smsLogoBg)"/>
+        <path d="M16 28 C16 20.5 23 15 32 15 C41 15 48 20.5 48 28 C48 35.5 41 41 32 41 C29.7 41 27.5 40.6 25.5 39.9 L18 44.5 L20.2 37.2 C17.5 34.8 16 31.6 16 28 Z" fill="rgba(255,255,255,0.96)"/>
+        <path d="M25 28 H38 M33.5 23.5 L38.5 28 L33.5 32.5" fill="none" stroke="#22B14C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
       <div>
-        <h2>短信转发器</h2>
+        <h2>SMS Gateway</h2>
         <div class="brand-sub">DUAL-4G · eSIM</div>
       </div>
     </div>
     <nav class="sidebar-nav" aria-label="主导航">
-      <a href="#overview" title="系统概览" data-panel="overview" class="active"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg></span> <span>系统概览</span></a>
-      <a href="#sim" title="网络与 SIM/eSIM" data-panel="sim"><span class="ico"><svg viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 10h8M8 14h8M10 6h4"/></svg></span> <span>网络设置</span></a>
-      <a href="#inbox" title="收发短信" data-panel="inbox"><span class="ico"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/></svg></span> <span>收发短信</span></a>
-      <a href="#push" title="转发设置" data-panel="push"><span class="ico"><svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></span> <span>转发设置</span></a>
-      <a href="#keepalive" title="定时任务" data-panel="keepalive"><span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span> <span>定时任务</span></a>
-      <a href="#settings" title="系统设置" data-panel="settings"><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z"/><path d="M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></span> <span>系统设置</span></a>
-      <a href="#atterm" title="AT 终端" data-panel="atterm"><span class="ico"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span> <span>AT 终端</span></a>
-      <a href="#log" title="系统日志" data-panel="log"><span class="ico"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span> <span>系统日志</span></a>
+      <a href="#overview" title="概览" data-panel="overview" class="active"><span class="ico ico-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span> <span>概览</span></a>
+      <a href="#inbox" title="短信" data-panel="inbox"><span class="ico ico-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span> <span>短信</span></a>
+      <a href="#sim" title="卡槽与网络" data-panel="sim"><span class="ico ico-teal" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 10h6M9 14h6"/></svg></span> <span>卡槽与网络</span></a>
+      <a href="#push" title="转发与保号" data-panel="push"><span class="ico ico-indigo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></span> <span>转发与保号</span></a>
+      <a href="#settings" title="系统" data-panel="settings"><span class="ico ico-gray" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1l2.1-2.1M17 7l2.1-2.1"/></svg></span> <span>系统</span></a>
     </nav>
+    <div class="sidebar-foot">
+      <div class="theme-toggle" role="group" aria-label="外观主题">
+        <button type="button" class="theme-opt active" id="themeLightBtn" onclick="setUiTheme('light')">瑞士浅白</button>
+        <button type="button" class="theme-opt" id="themeDarkBtn" onclick="setUiTheme('dark')">炭黑深色</button>
+      </div>
+    </div>
   </aside>
-  <main class="main" id="panelHost">
-    <div class="msg-empty" id="panelLoading">加载中...</div>
+  <main class="main">
+    <header class="mobile-topbar">
+      <div class="mobile-brand">
+        <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="mobLogoBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5CE075"/><stop offset="100%" stop-color="#22B14C"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#mobLogoBg)"/><path d="M16 28 C16 20.5 23 15 32 15 C41 15 48 20.5 48 28 C48 35.5 41 41 32 41 C29.7 41 27.5 40.6 25.5 39.9 L18 44.5 L20.2 37.2 C17.5 34.8 16 31.6 16 28 Z" fill="rgba(255,255,255,0.96)"/><path d="M25 28 H38 M33.5 23.5 L38.5 28 L33.5 32.5" fill="none" stroke="#22B14C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>SMS Gateway</span>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" id="mobileThemeBtn" onclick="toggleUiTheme()" aria-label="切换浅色或深色主题">切换深色</button>
+    </header>
+    <div class="subnav-bar" id="panelSubnav" role="tablist" aria-label="子模块切换" hidden></div>
+    <div id="panelHost"><div class="msg-empty" id="panelLoading">加载中...</div></div>
   </main>
+  <nav class="mobile-nav" aria-label="移动端导航">
+    <a href="#overview" data-panel="overview" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>概览</span></a>
+    <a href="#inbox" data-panel="inbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>短信</span></a>
+    <a href="#sim" data-panel="sim"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 10h6M9 14h6"/></svg><span>网络</span></a>
+    <a href="#push" data-panel="push"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg><span>转发</span></a>
+    <a href="#settings" data-panel="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3"/></svg><span>系统</span></a>
+  </nav>
 <!-- ===== 发短信 弹窗 ===== -->
     <div class="modal-overlay" id="smsModal" onclick="if(event.target===this)closeSmsModal()">
       <div class="modal">
@@ -48,7 +67,7 @@
     </div>
   <div class="drawer-bg" id="drawerBg" onclick="closeMsgDrawer()"></div>
   <aside class="msg-drawer" id="msgDrawer">
-    <div class="dh">短信详情<button class="x" onclick="closeMsgDrawer()">&times;</button></div>
+    <div class="dh">短信详情<button class="x" onclick="closeMsgDrawer()" aria-label="关闭">&times;</button></div>
     <div class="db" id="drawerBody"></div>
   </aside>
   <script src="/assets/app.js?v={{ASSET_HASH}}" defer></script>

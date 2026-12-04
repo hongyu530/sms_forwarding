@@ -328,6 +328,70 @@ static std::string m2_read_iccid_locked()
     return cur_iccid;
 }
 
+static std::string m2_parse_cpin_response(const std::string& resp)
+{
+    auto trim = [](const std::string& s) -> std::string {
+        size_t a = 0;
+        while (a < s.size() && isspace(static_cast<unsigned char>(s[a]))) ++a;
+        size_t b = s.size();
+        while (b > a && isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+        return s.substr(a, b - a);
+    };
+    size_t pos = 0;
+    bool saw_cpin = false;
+    while (pos < resp.size()) {
+        size_t end = resp.find('\n', pos);
+        if (end == std::string::npos) end = resp.size();
+        std::string line = trim(resp.substr(pos, end - pos));
+        pos = end + 1;
+        if (line.empty()) continue;
+
+        std::string upper = line;
+        for (char& ch : upper) ch = static_cast<char>(toupper(static_cast<unsigned char>(ch)));
+
+        if (upper.rfind("+CME ERROR:", 0) == 0) {
+            std::string err_part = trim(upper.substr(11));
+            char* num_end = nullptr;
+            long code = strtol(err_part.c_str(), &num_end, 10);
+            if (num_end != err_part.c_str() && trim(num_end).empty()) {
+                if (code == 10) return "absent";
+                if (code == 14) return "busy";
+            } else if (err_part == "SIM NOT INSERTED") {
+                return "absent";
+            } else if (err_part == "SIM BUSY") {
+                return "busy";
+            }
+            return "unknown";
+        }
+        if (upper.rfind("+CPIN:", 0) == 0) {
+            saw_cpin = true;
+            std::string state = trim(upper.substr(6));
+            if (state == "READY") return "ready";
+            if (state == "SIM PIN") return "pin";
+            if (state == "SIM PUK") return "puk";
+            return "other";
+        }
+    }
+    return saw_cpin ? "other" : "unknown";
+}
+
+static bool m2_parse_cereg_stat(const std::string& resp, int& stat)
+{
+    size_t p = resp.find("+CEREG:");
+    if (p == std::string::npos) return false;
+    int n = -1;
+    int s = -1;
+    if (sscanf(resp.c_str() + p, "+CEREG: %d,%d", &n, &s) == 2) {
+        stat = s;
+        return true;
+    }
+    if (sscanf(resp.c_str() + p, "+CEREG: %d", &s) == 1) {
+        stat = s;
+        return true;
+    }
+    return false;
+}
+
 static void m2_init_modem_locked()
 {
     std::string resp;
@@ -337,6 +401,7 @@ static void m2_init_modem_locked()
 
     bool ok = true;
     m2_send_at_locked("ATE0", 400, resp);
+    m2_send_at_locked("AT+CMEE=1", 400, resp);
     if (m2_send_at_locked("AT+CFUN?", 1000, resp) == ESP_OK) {
         size_t p = resp.find("+CFUN:");
         if (p != std::string::npos) {
@@ -444,13 +509,8 @@ static void m2_poll_status_locked()
         m2_init_modem_locked();
     }
 
-    std::string sim_state = "unknown";
     m2_send_at_locked("AT+CPIN?", 1500, resp);
-    if (resp.find("READY") != std::string::npos) sim_state = "ready";
-    else if (resp.find("ERROR: 10") != std::string::npos || resp.find("NOT INSERTED") != std::string::npos) sim_state = "absent";
-    else if (resp.find("PUK") != std::string::npos) sim_state = "puk";
-    else if (resp.find("PIN") != std::string::npos) sim_state = "pin";
-    else if (resp.find("ERROR: 14") != std::string::npos || resp.find("BUSY") != std::string::npos) sim_state = "busy";
+    std::string sim_state = m2_parse_cpin_response(resp);
 
     int csq = 99;
     if (m2_send_at_locked("AT+CSQ", 400, resp) == ESP_OK) {
@@ -1118,28 +1178,54 @@ bool idf_modem2_sms_health_check(std::string& summary)
         return false;
     }
     std::string resp;
-    bool fixed = false;
     bool ok = true;
     if (m2_send_at_locked("AT", 500, resp) != ESP_OK) {
         ok = false;
         summary = "SIM1 AT 无响应";
-    } else if (m2_send_at_locked("AT+CPIN?", 1500, resp) != ESP_OK || resp.find("READY") == std::string::npos) {
-        ok = false;
-        summary = "SIM1 SIM 卡未就绪";
     } else {
-        if (m2_send_at_locked("AT+CMGF?", 500, resp) != ESP_OK || resp.find("+CMGF: 0") == std::string::npos) {
-            m2_send_at_locked("AT+CMGF=0", 500, resp);
-            fixed = true;
+        m2_send_at_locked("AT+CPIN?", 1500, resp);
+        std::string sim_state = m2_parse_cpin_response(resp);
+        if (sim_state == "absent") {
+            summary = "SIM1 未插卡（已跳过体检）";
+            idf_log_line("每日短信体检跳过：SIM1 未插卡（absent）");
+        } else if (sim_state != "ready") {
+            ok = false;
+            summary = "SIM1 SIM 卡未就绪 (" + sim_state + ")";
+        } else {
+            auto check_cfg = [&](bool& cmgf_ok, bool& cnmi_ok, bool& cpms_ok, bool& reg_ok) {
+                cmgf_ok = m2_send_at_locked("AT+CMGF?", 500, resp) == ESP_OK &&
+                          resp.find("+CMGF: 0") != std::string::npos;
+                cnmi_ok = m2_send_at_locked("AT+CNMI?", 500, resp) == ESP_OK &&
+                          resp.find("+CNMI: 2,2") != std::string::npos;
+                cpms_ok = m2_send_at_locked("AT+CPMS?", 500, resp) == ESP_OK &&
+                          resp.find("\"ME\"") != std::string::npos;
+                int stat = -1;
+                reg_ok = m2_send_at_locked("AT+CEREG?", 1000, resp) == ESP_OK &&
+                         m2_parse_cereg_stat(resp, stat) && (stat == 1 || stat == 5);
+            };
+            bool cmgf_ok = false, cnmi_ok = false, cpms_ok = false, reg_ok = false;
+            check_cfg(cmgf_ok, cnmi_ok, cpms_ok, reg_ok);
+            bool fixed = false;
+            if (!cmgf_ok || !cnmi_ok || !cpms_ok) {
+                if (!cmgf_ok) m2_send_at_locked("AT+CMGF=0", 500, resp);
+                if (!cnmi_ok) m2_send_at_locked("AT+CNMI=2,2,0,0,0", 500, resp);
+                if (!cpms_ok) m2_send_at_locked("AT+CPMS=\"ME\",\"ME\",\"ME\"", 500, resp);
+                fixed = true;
+                check_cfg(cmgf_ok, cnmi_ok, cpms_ok, reg_ok);
+            }
+            ok = reg_ok && cmgf_ok && cnmi_ok && cpms_ok;
+            char state[160];
+            snprintf(state, sizeof(state),
+                     "注册=%s，PDU=%s，CNMI=%s，存储=%s",
+                     reg_ok ? "正常" : "异常", cmgf_ok ? "正常" : "异常",
+                     cnmi_ok ? "正常" : "异常", cpms_ok ? "正常" : "异常");
+            if (ok) {
+                summary = fixed ? (std::string("SIM1 发现异常并已重配恢复：") + state)
+                                : (std::string("SIM1 正常：") + state);
+            } else {
+                summary = std::string("SIM1 异常：") + state;
+            }
         }
-        if (m2_send_at_locked("AT+CNMI?", 500, resp) != ESP_OK || resp.find("+CNMI: 2,2") == std::string::npos) {
-            m2_send_at_locked("AT+CNMI=2,2,0,0,0", 500, resp);
-            fixed = true;
-        }
-        if (m2_send_at_locked("AT+CPMS?", 500, resp) != ESP_OK || resp.find("\"ME\"") == std::string::npos) {
-            m2_send_at_locked("AT+CPMS=\"ME\",\"ME\",\"ME\"", 500, resp);
-            fixed = true;
-        }
-        summary = fixed ? "SIM1 发现异常并已重配恢复" : "SIM1 正常";
     }
     xSemaphoreGive(s_m2_at_mutex);
     return ok;

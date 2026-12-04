@@ -1427,6 +1427,7 @@
       return dbm + ' dBm';
     }
     function modemPhaseText(d) {
+      if (d && (d.simState === 'absent' || d.modemInitPhase === 'no_sim')) return '未插卡';
       var p = d && d.modemInitPhase;
       if (p === 'powering') return '模组上电中';
       if (p === 'at_ready') return 'AT已就绪';
@@ -1438,6 +1439,7 @@
       return d && d.modemReady ? '已就绪' : '启动中';
     }
     function signalPendingText(d) {
+      if (d && (d.simState === 'absent' || d.modemInitPhase === 'no_sim')) return '未插卡';
       if (!d || !d.signalFresh) {
         if (d && d.modemInitPhase === 'sampling') return modemPhaseText(d);
         if (Date.now() < modemSampleUntil) return '采样中';
@@ -1651,19 +1653,20 @@
           if (s1Phone && !s1Phone.dataset.dirty && document.activeElement !== s1Phone && !s1Phone.value && m2.phone) {
             s1Phone.value = m2.phone;
           }
-          var m2StatusTxt = m2.modemReady ? '已注网' : (m2.atReady ? ('在线 (reg=' + m2.ceregStat + ')') : (m2.phase === 'unrecoverable' ? '离线 (串口无响应/查供电)' : '离线 (探测中)'));
+          var m2NoSim = (m2.simState === 'absent' || m2.phase === 'no_sim');
+          var m2StatusTxt = m2.modemReady ? '已注网' : (m2NoSim ? '未插卡' : (m2.atReady ? ('在线 (reg=' + m2.ceregStat + ')') : (m2.phase === 'unrecoverable' ? '离线 (串口无响应/查供电)' : '离线 (探测中)')));
           ovSet('m2Status', m2StatusTxt);
           ovSet('m2Sim', m2.simState || '--');
           ovSet('m2Op', m2.operator || '--');
           var csqOk = (m2.csq != null && m2.csq !== 99 && m2.csq >= 0);
-          var csqTxt = csqOk ? (m2.csq + ' (' + (-113 + 2 * m2.csq) + ' dBm)') : (!m2.atReady ? '串口离线' : '无信号');
+          var csqTxt = csqOk ? (m2.csq + ' (' + (-113 + 2 * m2.csq) + ' dBm)') : (!m2.atReady ? '串口离线' : (m2NoSim ? '未插卡' : '无信号'));
           ovSet('m2Csq', csqTxt);
           ovSet('m2Imei', m2.imei || '--');
           ovSet('m2Iccid', m2.iccid || '--');
           ovSet('m2Imsi', m2.imsi || '--');
           ovSet('m2Apn', m2.apn || '自动（运营商默认）');
-          var m2Pending = !m2.atReady ? '串口离线' : (!m2.modemReady ? '注册中' : '--');
-          var m2DetailPending = !m2.atReady ? '串口离线' : '注册后采样';
+          var m2Pending = !m2.atReady ? '串口离线' : (m2NoSim ? '未插卡' : (!m2.modemReady ? '注册中' : '--'));
+          var m2DetailPending = !m2.atReady ? '串口离线' : (m2NoSim ? '未插卡' : '注册后采样');
           setGauge('gSim1Csq', m2.csq, 0, 31, csqOk ? (m2.csq + ' /31') : m2Pending, 8, 14);
           setGauge('gSim1Rssi', csqOk ? (-113 + 2 * m2.csq) : null, -110, -50, csqOk ? ((-113 + 2 * m2.csq) + ' dBm') : m2Pending, -95, -75);
           setGauge('gSim1Rsrp', m2.rsrp, -120, -70, (!m2.modemReady && (m2.rsrp == null || m2.rsrp >= 0)) ? m2DetailPending : fmtRsrp(m2.rsrp), -110, -100);

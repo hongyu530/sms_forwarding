@@ -907,27 +907,48 @@ static std::string query_current_iccid(void)
     return iccid;
 }
 
+static std::string parse_cpin_response(const std::string& resp)
+{
+    size_t pos = 0;
+    bool saw_cpin = false;
+    while (pos < resp.size()) {
+        size_t end = resp.find('\n', pos);
+        if (end == std::string::npos) end = resp.size();
+        std::string line = idf_util_trim_copy(resp.substr(pos, end - pos));
+        pos = end + 1;
+        if (line.empty()) continue;
+
+        std::string upper = line;
+        for (char& ch : upper) ch = static_cast<char>(toupper(static_cast<unsigned char>(ch)));
+
+        if (upper.rfind("+CME ERROR:", 0) == 0) {
+            std::string err_part = idf_util_trim_copy(upper.substr(11));
+            char* num_end = nullptr;
+            long code = strtol(err_part.c_str(), &num_end, 10);
+            if (num_end != err_part.c_str() && *idf_util_trim_copy(num_end).c_str() == '\0') {
+                if (code == 10) return "absent";
+            } else if (err_part == "SIM NOT INSERTED") {
+                return "absent";
+            }
+            return "unknown";
+        }
+        if (upper.rfind("+CPIN:", 0) == 0) {
+            saw_cpin = true;
+            std::string state = idf_util_trim_copy(upper.substr(6));
+            if (state == "READY") return "ready";
+            if (state == "SIM PIN") return "pin";
+            if (state == "SIM PUK") return "puk";
+            return "other";
+        }
+    }
+    return saw_cpin ? "other" : "unknown";
+}
+
 static std::string query_sim_state(void)
 {
     std::string resp;
-    if (!send_ok("AT+CPIN?", 1500, &resp)) {
-        std::string compact = resp;
-        compact.erase(std::remove_if(compact.begin(), compact.end(), [](unsigned char ch) {
-            return isspace(ch);
-        }), compact.end());
-        if (compact.find("+CMEERROR:10") != std::string::npos) return "absent";
-        return "unknown";
-    }
-    std::string compact = resp;
-    compact.erase(std::remove_if(compact.begin(), compact.end(), [](unsigned char ch) {
-        return isspace(ch);
-    }), compact.end());
-    if (compact.find("+CPIN:READY") != std::string::npos) return "ready";
-    if (compact.find("+CPIN:SIMPIN2") != std::string::npos ||
-        compact.find("+CPIN:SIMPUK2") != std::string::npos) return "other";
-    if (compact.find("+CPIN:SIMPUK") != std::string::npos) return "puk";
-    if (compact.find("+CPIN:SIMPIN") != std::string::npos) return "pin";
-    return "other";
+    send_ok("AT+CPIN?", 1500, &resp);
+    return parse_cpin_response(resp);
 }
 
 static void set_sim_status(const std::string& state, bool matched, const std::string& message,
@@ -2463,6 +2484,18 @@ bool idf_modem_sms_health_check(std::string& summary)
         return false;
     }
 
+    std::string sim_state = query_sim_state();
+    if (sim_state == "absent") {
+        summary = "SIM2 未插卡（已跳过体检）";
+        idf_log_line("每日短信体检跳过：SIM2 未插卡（absent）");
+        return true;
+    }
+    if (sim_state == "pin" || sim_state == "puk" || sim_state == "other") {
+        summary = "SIM2 SIM 卡被锁定或不可用 (" + sim_state + ")";
+        idf_logf("每日短信体检异常: %s", summary.c_str());
+        return false;
+    }
+
     std::string resp;
     int stat = -1;
     bool registered = send_ok("AT+CEREG?", 1200, &resp) && parse_cereg(resp, stat) &&
@@ -2505,11 +2538,14 @@ bool idf_modem_sms_health_check(std::string& summary)
     return false;
 }
 
-// 锁 PIN/PUK 的 SIM 仍然在位，热插拔检测不能把它当成拔卡并触发重启循环。
-static bool query_sim_present(void)
+// 锁 PIN/PUK 的 SIM 仍然在位，热插拔检测不能把它当成拔卡并触发重启循环；
+// unknown（AT 暂时超时/忙）也不得当成拔卡。返回 1=在位, 0=明确无卡, -1=未知。
+static int query_sim_presence_tri(void)
 {
     std::string state = query_sim_state();
-    return state != "absent" && state != "unknown";
+    if (state == "absent") return 0;
+    if (state == "unknown") return -1;
+    return 1;
 }
 
 // 重启后 AT 握手失败时置位：一旦后续任何探测发现 AT 恢复，立即补跑完整初始化
@@ -2528,7 +2564,8 @@ static void ensure_cfun_full_functionality(void)
     char* end = nullptr;
     long mode = strtol(cur, &end, 10);
     if (end == cur || mode == 1) return;
-    idf_logf("[SIM2] 检测到模组处于 CFUN=%ld，自动恢复全功能射频(AT+CFUN=1)", mode);
+    idf_logf("[SIM2] 检测到模组处于 CFUN=%ld (raw=%s)，自动恢复全功能射频(AT+CFUN=1)",
+             mode, idf_util_trim_copy(resp.substr(p, resp.find('\n', p) - p)).c_str());
     if (send_ok("AT+CFUN=1", 8000, &resp)) {
         vTaskDelay(pdMS_TO_TICKS(1500));
     } else {
@@ -2828,12 +2865,21 @@ static void modem_task(void*)
                 last_detail = now;
             }
             if (startup_sampling || force_sample || identity_retry_due) {
-                bool identity_changed = sample_identity_once(force_sample, registered || force_sample, force_sample);
-                last_identity = now;
-                if (startup_info_complete() || identity_changed) {
-                    identity_retry_level = 0;
-                } else if (identity_retry_level + 1 < MODEM_RETRY_DELAY_COUNT) {
-                    ++identity_retry_level;
+                if (force_sample && query_sim_state() == "absent") {
+                    idf_log_line("SIM2 未插卡，跳过 ICCID/运营商查询");
+                    IdfModemStatus absent_patch;
+                    absent_patch.simState = "absent";
+                    absent_patch.phase = "no_sim";
+                    update_status(absent_patch);
+                    last_identity = now;
+                } else {
+                    bool identity_changed = sample_identity_once(force_sample, registered || force_sample, force_sample);
+                    last_identity = now;
+                    if (startup_info_complete() || identity_changed) {
+                        identity_retry_level = 0;
+                    } else if (identity_retry_level + 1 < MODEM_RETRY_DELAY_COUNT) {
+                        ++identity_retry_level;
+                    }
                 }
             }
             if (startup_sampling && startup_sampling_done()) {
@@ -2935,8 +2981,10 @@ static void modem_task(void*)
             (last_sim_check == 0 || now - last_sim_check > pdMS_TO_TICKS(SIM_CHECK_INTERVAL_MS)) &&
             at_channel_idle_now()) {
             last_sim_check = now;
-            int present_now = query_sim_present() ? 1 : 0;
-            if (sim_present == -1) {
+            int present_now = query_sim_presence_tri();
+            if (present_now < 0) {
+                // AT 暂时超时或状态未知时保持原态，不产生虚假拔卡/插卡事件
+            } else if (sim_present == -1) {
                 sim_present = present_now;  // 首次仅记基线，不当作插拔事件
             } else if (present_now != sim_present) {
                 sim_present = present_now;

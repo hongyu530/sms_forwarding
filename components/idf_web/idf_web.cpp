@@ -3592,16 +3592,23 @@ static void scheduler_task(void*)
 
             if (cfg.smsHealthEnabled && hour == cfg.smsHealthHour &&
                 day > health_last_day && idf_modem_at_idle()) {
-                health_last_day = day;
-                store_daily_last_day("health_day", day);
-                std::string health2;
-                bool ok2 = idf_modem_sms_health_check(health2);
-                std::string health1;
-                bool ok1 = idf_modem2_sms_health_check(health1);
-                if ((!ok2 || !ok1) && cfg.smsHealthNotify) {
-                    std::string combined = "SIM2: " + health2 + "\nSIM1: " + health1;
-                    enqueue_maintenance_notice(cfg.tzOffsetMin, cfg.emailEnabled,
-                                               "设备每日短信体检异常", combined, now);
+                IdfModemStatus m2s = idf_modem_get_status();
+                IdfModemStatus m1s = idf_modem2_get_status();
+                bool m2_initializing = (!m2s.atReady && m2s.phase != "failed") ||
+                                       m2s.phase == "powering" || m2s.phase == "at_ready";
+                bool m1_initializing = (m1s.started && !m1s.atReady && m1s.phase != "unrecoverable");
+                if (!m2_initializing && !m1_initializing) {
+                    health_last_day = day;
+                    store_daily_last_day("health_day", day);
+                    std::string health2;
+                    bool ok2 = idf_modem_sms_health_check(health2);
+                    std::string health1;
+                    bool ok1 = idf_modem2_sms_health_check(health1);
+                    if ((!ok2 || !ok1) && cfg.smsHealthNotify) {
+                        std::string combined = "SIM2: " + health2 + "\nSIM1: " + health1;
+                        enqueue_maintenance_notice(cfg.tzOffsetMin, cfg.emailEnabled,
+                                                   "设备每日短信体检异常", combined, now);
+                    }
                 }
             }
 

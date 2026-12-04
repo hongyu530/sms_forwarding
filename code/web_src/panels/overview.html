@@ -1,128 +1,224 @@
 <div class="panel active" id="panel-overview" role="region" aria-label="系统概览">
-      <!-- 最新接收 / 验证码 hero（有验证码时置顶） -->
-      <div class="card" id="otpHeroCard" style="display:none;margin-bottom:14px;border-left:3px solid var(--accent);">
-        <div class="card-header">最新验证码<a class="btn btn-secondary btn-sm" style="margin-left:auto;" onclick="switchPanel('inbox')">打开短信</a></div>
-        <div class="card-body" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
-          <div style="flex:1;min-width:200px;">
-            <div class="mono" id="ohFrom" style="font-weight:600;margin-bottom:4px;"></div>
-            <div id="ohText" style="font-size:var(--fs-sub);color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
-            <div class="mono" id="ohWhen" style="font-size:var(--fs-micro);color:var(--faint);margin-top:6px;"></div>
-          </div>
-          <div class="otpcode" id="ohCode"></div>
+      <!-- 1. 顶部页头（1:1 对齐 Demo） -->
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">概览</h1>
+          <p class="page-desc">双卡 4G 网关运行状态与最新验证码</p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-white btn-pill" id="modemRefreshButton" onclick="refreshModemInfo(this)">刷新</button>
+          <button type="button" class="btn btn-primary btn-pill" onclick="openSmsModal()">写短信</button>
         </div>
       </div>
-      <!-- KPI 指标条 -->
-      <div class="stat-row">
-        <div class="stat"><div class="k">蜂窝数据</div><div class="v" id="ovData">--</div><div class="s" id="ovDataSub">--</div></div>
-        <div class="stat"><div class="k">累计处理</div><div class="v" id="ovSms">--</div><div class="s" id="ovLastSms">--</div></div>
-        <div class="stat"><div class="k">收件箱</div><div class="v" id="ovInbox">--</div><div class="s">本地留存</div></div>
+      <div id="modemSampleResult" class="help-text" role="status" aria-live="polite" hidden></div>
+
+      <!-- 2. 一句话健康状态条 -->
+      <div class="health-bar">
+        <div class="health-left">
+          <span class="dot ok" id="ovHealthDot"></span>
+          <span id="ovHealthText">正在读取设备运行状态…</span>
+        </div>
+        <div class="health-meta">
+          <span id="ovHealthWifi">WiFi --</span>
+          <span id="ovHealthUptime">运行 --</span>
+          <span id="ovHealthTemp">-- ℃</span>
+          <span id="ovRefresh" class="ov-clock">设备 --</span>
+        </div>
       </div>
-      <!-- 信号量表(分组独立展示：SIM1 主号 / SIM2 副号 / WiFi) -->
-      <div class="card sig-card" style="margin-bottom:14px">
-        <div class="card-header"><span>信号监控</span><span class="sig-head-actions"><span id="ovRefresh" style="color:var(--faint);font-size:var(--fs-micro);font-family:var(--mono);font-weight:400;">设备 --</span><button type="button" class="btn btn-secondary btn-sm" id="modemRefreshButton" onclick="refreshModemInfo(this)">刷新模组信息</button></span></div>
-        <div class="card-body">
-          <div id="modemSampleResult" class="help-text" role="status" aria-live="polite"></div>
-          <div class="sig-groups">
-            <div class="sig-group" id="gSim1Group">
-              <div class="sig-group-title"><span class="msg-chip sim1">SIM1 主号</span> LTE 指标</div>
-              <div id="gSim1Row">
-                <div class="gauge"><span class="gl">SIM1 CSQ</span><span class="track"><i class="tk" style="left:26%"></i><i class="tk" style="left:45%"></i><span class="fill" id="gSim1Csq"></span></span><span class="gv" id="gSim1CsqV">--</span></div>
-                <div class="gauge"><span class="gl">SIM1 RSSI</span><span class="track"><i class="tk" style="left:25%"></i><i class="tk" style="left:58%"></i><span class="fill" id="gSim1Rssi"></span></span><span class="gv" id="gSim1RssiV">--</span></div>
-                <div class="gauge"><span class="gl">SIM1 RSRP</span><span class="track"><i class="tk" style="left:20%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gSim1Rsrp"></span></span><span class="gv" id="gSim1RsrpV">--</span></div>
-                <div class="gauge"><span class="gl">SIM1 RSRQ</span><span class="track"><i class="tk" style="left:29%"></i><i class="tk" style="left:59%"></i><span class="fill" id="gSim1Rsrq"></span></span><span class="gv" id="gSim1RsrqV">--</span></div>
-                <div class="gauge"><span class="gl">SIM1 SINR</span><span class="track"><i class="tk" style="left:33%"></i><i class="tk" style="left:60%"></i><span class="fill" id="gSim1Sinr"></span></span><span class="gv" id="gSim1SinrV">--</span></div>
+
+      <!-- 3. 最新验证码 Hero 卡片（有最新短信时置顶） -->
+      <div class="otp-card" id="otpHeroCard" style="display:none;">
+        <div class="otp-card-main">
+          <div class="otp-card-meta">
+            <span class="pill ok" id="ohSlot">SIM</span>
+            <span class="mono otp-from" id="ohFrom"></span>
+            <span class="otp-when" id="ohWhen"></span>
+          </div>
+          <div class="otp-text" id="ohText"></div>
+        </div>
+        <div class="otp-card-right">
+          <button type="button" class="otp-btn" id="ohCode" title="点击复制验证码"></button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="switchPanel('inbox')">打开短信</button>
+        </div>
+      </div>
+
+      <!-- 4. 双卡精简状态卡并排 -->
+      <div class="ov-sim-grid">
+        <div class="card ov-sim-card" id="m2Card" style="display:none;">
+          <div class="card-body">
+            <div class="ov-sim-top">
+              <div class="ov-sim-id">
+                <div class="ov-sim-title-row">
+                  <span class="dot off" id="ovSim1Dot"></span>
+                  <span class="ov-sim-name">SIM1 · 主号</span>
+                  <span class="pill" id="ovSim1Pill">读取中</span>
+                </div>
+                <div class="ov-sim-sub mono" id="ovSim1Meta">--</div>
+              </div>
+              <div class="sig-bars" id="ovSim1Bars" title="SIM1 信号">
+                <i></i><i></i><i></i><i></i>
               </div>
             </div>
-            <div class="sig-group">
-              <div class="sig-group-title"><span class="msg-chip sim2">SIM2 副号</span> LTE 指标</div>
-              <div class="gauge"><span class="gl">SIM2 CSQ</span><span class="track"><i class="tk" style="left:26%"></i><i class="tk" style="left:45%"></i><span class="fill" id="gCsq"></span></span><span class="gv" id="gCsqV">--</span></div>
-              <div class="gauge"><span class="gl">SIM2 RSSI</span><span class="track"><i class="tk" style="left:25%"></i><i class="tk" style="left:58%"></i><span class="fill" id="gRssi"></span></span><span class="gv" id="gRssiV">--</span></div>
-              <div class="gauge"><span class="gl">SIM2 RSRP</span><span class="track"><i class="tk" style="left:20%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gRsrp"></span></span><span class="gv" id="gRsrpV">--</span></div>
-              <div class="gauge"><span class="gl">SIM2 RSRQ</span><span class="track"><i class="tk" style="left:29%"></i><i class="tk" style="left:59%"></i><span class="fill" id="gRsrq"></span></span><span class="gv" id="gRsrqV">--</span></div>
-              <div class="gauge"><span class="gl">SIM2 SINR</span><span class="track"><i class="tk" style="left:33%"></i><i class="tk" style="left:60%"></i><span class="fill" id="gSinr"></span></span><span class="gv" id="gSinrV">--</span></div>
+            <div class="ov-metrics-row">
+              <div><div class="mk">RSRP</div><div class="mv" id="ovSim1Rsrp">--</div></div>
+              <div><div class="mk">SINR</div><div class="mv" id="ovSim1Sinr">--</div></div>
+              <div><div class="mk">蜂窝流量</div><div class="mv" id="ovSim1Data">--</div></div>
             </div>
-            <div class="sig-group sig-group-wifi">
-              <div class="sig-group-title"><span class="msg-chip">WiFi</span> 无线连接</div>
-              <div class="gauge"><span class="gl">WiFi</span><span class="track"><i class="tk" style="left:30%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gWifi"></span></span><span class="gv" id="gWifiV">--</span></div>
+          </div>
+        </div>
+
+        <div class="card ov-sim-card" id="sim2Card">
+          <div class="card-body">
+            <div class="ov-sim-top">
+              <div class="ov-sim-id">
+                <div class="ov-sim-title-row">
+                  <span class="dot off" id="ovSim2Dot"></span>
+                  <span class="ov-sim-name">SIM2 · 副号</span>
+                  <span class="pill" id="ovSim2Pill">读取中</span>
+                </div>
+                <div class="ov-sim-sub mono" id="ovSim2Meta">--</div>
+              </div>
+              <div class="sig-bars" id="ovSim2Bars" title="SIM2 信号">
+                <i></i><i></i><i></i><i></i>
+              </div>
+            </div>
+            <div class="ov-metrics-row">
+              <div><div class="mk">RSRP</div><div class="mv" id="ovSim2Rsrp">--</div></div>
+              <div><div class="mk">SINR</div><div class="mv" id="ovSim2Sinr">--</div></div>
+              <div><div class="mk">蜂窝流量</div><div class="mv" id="ovSim2Data">--</div></div>
             </div>
           </div>
         </div>
       </div>
-      <!-- 双卡状态卡片并排 -->
-      <div class="card-grid" style="margin-bottom:14px;">
-        <div class="card" id="m2Card" style="display:none;">
-          <div class="card-header">SIM1 卡信息 (主号 · 下方卡槽)<span class="msg-chip sim1" style="margin-left:auto;">SIM1 主号</span></div>
-          <div class="card-body">
-            <table class="info-table">
-              <tr><td>本机号码/备注</td><td id="m2Phone">--</td></tr>
-              <tr><td>运营商</td><td id="m2Op">--</td></tr>
-              <tr><td>模组状态</td><td id="m2Status">--</td></tr>
-              <tr><td>SIM 状态</td><td id="m2Sim">--</td></tr>
-              <tr><td>信号 (CSQ)</td><td id="m2Csq">--</td></tr>
-              <tr><td>IMEI</td><td id="m2Imei">--</td></tr>
-              <tr><td>ICCID</td><td id="m2Iccid">--</td></tr>
-              <tr><td>IMSI</td><td id="m2Imsi">--</td></tr>
-              <tr><td>APN</td><td id="m2Apn">--</td></tr>
-            </table>
-          </div>
+
+      <!-- 5. 三张 KPI 指标卡片 -->
+      <div class="stat-row">
+        <div class="stat">
+          <div class="k">累计处理短信</div>
+          <div class="v" id="ovSms">--</div>
+          <div class="s" id="ovLastSms">--</div>
         </div>
-        <div class="card">
-          <div class="card-header">SIM2 卡信息 (副号 · 上方卡槽)<span class="msg-chip sim2" style="margin-left:auto;">SIM2 副号</span></div>
-          <div class="card-body">
-            <table class="info-table">
-              <tr><td>本机号码/备注</td><td id="tPhone">--</td></tr>
-              <tr><td>运营商</td><td id="tOp">--</td></tr>
-              <tr><td>模组状态</td><td id="tModem">--</td></tr>
-              <tr><td>上网 IP（蜂窝）</td><td id="tCellIp">--</td></tr>
-              <tr><td>IMEI</td><td id="tImei">--</td></tr>
-              <tr><td>ICCID</td><td id="tIccid">--</td></tr>
-              <tr><td>IMSI</td><td id="tImsi">--</td></tr>
-              <tr><td>APN</td><td id="tApn">--</td></tr>
-            </table>
-          </div>
+        <button type="button" class="stat stat-clickable" onclick="switchPanel('inbox')" title="打开短信列表">
+          <div class="k">本地收件箱</div>
+          <div class="v" id="ovInbox">--</div>
+          <div class="s" id="ovInboxSub">本地留存 · 点击查看</div>
+        </button>
+        <div class="stat">
+          <div class="k">转发与数据</div>
+          <div class="v" id="ovData">--</div>
+          <div class="s" id="ovDataSub">--</div>
         </div>
       </div>
-      <!-- 低频硬件、WiFi 与系统详情折叠披露 -->
-      <details class="card detail-disclosure">
-        <summary class="card-header"><span>硬件、WiFi 与系统详情（固件 / 内存 / 温度 / 队列）</span><span class="disclosure-hint"></span></summary>
+
+      <!-- 6. 硬件与网络详情（默认展示 3 项摘要，展开后完整保留所有专业参数与 11 项信号量表） -->
+      <div class="card ov-detail-card">
+        <div class="card-header">
+          <span>硬件与网络详情（IMEI / ICCID / 信号 / WiFi / 内存）</span>
+          <button type="button" class="ov-detail-toggle" id="ovDetailToggleBtn" aria-expanded="false" onclick="toggleOvDetails(this)">展开查看</button>
+        </div>
         <div class="card-body">
-          <div class="card-grid">
-            <div>
-              <div class="form-label" style="margin-bottom:8px;">转发与系统</div>
-              <table class="info-table">
-                <tr><td>待转发 / 推送队列 / 待发短信 / 邮件队列</td><td id="tQueue">--</td></tr>
-                <tr><td>运行时长</td><td id="dvUptime">--</td></tr>
-                <tr><td>复位原因</td><td id="tReset">--</td></tr>
-                <tr><td>时间同步</td><td id="tTime">--</td></tr>
-                <tr><td>邮件通知</td><td id="cfgEmail">--</td></tr>
-                <tr><td>推送通道</td><td id="cfgPush">--</td></tr>
-                <tr><td>管理员号码</td><td id="cfgAdmin">--</td></tr>
-              </table>
-              <div class="form-label" style="margin:16px 0 8px;">设备 / 固件信息</div>
-              <table class="info-table">
-                <tr><td>制造商</td><td id="dvMfr">--</td></tr>
-                <tr><td>模组型号</td><td id="dvModel">--</td></tr>
-                <tr><td>模组固件</td><td id="dvFw">--</td></tr>
-                <tr><td>主控固件</td><td id="dvEspVer">--</td></tr>
-                <tr><td>空闲堆</td><td id="dvHeap">--</td></tr>
-                <tr><td>最大可分配块</td><td id="tMaxBlock">--</td></tr>
-                <tr><td id="dvTempLabel">芯片温度（片内）</td><td id="dvTemp">--</td></tr>
-              </table>
+          <div class="ov-quick-grid">
+            <div><div class="mk">IP 地址</div><div class="mv mono" id="ovQuickIp">--</div></div>
+            <div><div class="mk">空闲堆内存</div><div class="mv mono" id="ovQuickHeap">--</div></div>
+            <div><div class="mk">主控固件</div><div class="mv mono" id="ovQuickVer">--</div></div>
+          </div>
+
+          <div class="ov-detail-expand" id="ovDetailExpand" hidden>
+            <div class="ov-detail-sep"></div>
+            <div class="form-label" style="margin-bottom:10px;">详细信号指标（CSQ / RSSI / RSRP / RSRQ / SINR / WiFi）</div>
+            <div class="sig-groups" style="margin-bottom:18px;">
+              <div class="sig-group" id="gSim1Group">
+                <div class="sig-group-title"><span class="msg-chip sim1">SIM1 主号</span> LTE 指标</div>
+                <div id="gSim1Row">
+                  <div class="gauge"><span class="gl">SIM1 CSQ</span><span class="track"><i class="tk" style="left:26%"></i><i class="tk" style="left:45%"></i><span class="fill" id="gSim1Csq"></span></span><span class="gv" id="gSim1CsqV">--</span></div>
+                  <div class="gauge"><span class="gl">SIM1 RSSI</span><span class="track"><i class="tk" style="left:25%"></i><i class="tk" style="left:58%"></i><span class="fill" id="gSim1Rssi"></span></span><span class="gv" id="gSim1RssiV">--</span></div>
+                  <div class="gauge"><span class="gl">SIM1 RSRP</span><span class="track"><i class="tk" style="left:20%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gSim1Rsrp"></span></span><span class="gv" id="gSim1RsrpV">--</span></div>
+                  <div class="gauge"><span class="gl">SIM1 RSRQ</span><span class="track"><i class="tk" style="left:29%"></i><i class="tk" style="left:59%"></i><span class="fill" id="gSim1Rsrq"></span></span><span class="gv" id="gSim1RsrqV">--</span></div>
+                  <div class="gauge"><span class="gl">SIM1 SINR</span><span class="track"><i class="tk" style="left:33%"></i><i class="tk" style="left:60%"></i><span class="fill" id="gSim1Sinr"></span></span><span class="gv" id="gSim1SinrV">--</span></div>
+                </div>
+              </div>
+              <div class="sig-group">
+                <div class="sig-group-title"><span class="msg-chip sim2">SIM2 副号</span> LTE 指标</div>
+                <div class="gauge"><span class="gl">SIM2 CSQ</span><span class="track"><i class="tk" style="left:26%"></i><i class="tk" style="left:45%"></i><span class="fill" id="gCsq"></span></span><span class="gv" id="gCsqV">--</span></div>
+                <div class="gauge"><span class="gl">SIM2 RSSI</span><span class="track"><i class="tk" style="left:25%"></i><i class="tk" style="left:58%"></i><span class="fill" id="gRssi"></span></span><span class="gv" id="gRssiV">--</span></div>
+                <div class="gauge"><span class="gl">SIM2 RSRP</span><span class="track"><i class="tk" style="left:20%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gRsrp"></span></span><span class="gv" id="gRsrpV">--</span></div>
+                <div class="gauge"><span class="gl">SIM2 RSRQ</span><span class="track"><i class="tk" style="left:29%"></i><i class="tk" style="left:59%"></i><span class="fill" id="gRsrq"></span></span><span class="gv" id="gRsrqV">--</span></div>
+                <div class="gauge"><span class="gl">SIM2 SINR</span><span class="track"><i class="tk" style="left:33%"></i><i class="tk" style="left:60%"></i><span class="fill" id="gSinr"></span></span><span class="gv" id="gSinrV">--</span></div>
+              </div>
+              <div class="sig-group sig-group-wifi">
+                <div class="sig-group-title"><span class="msg-chip">WiFi</span> 无线连接</div>
+                <div class="gauge"><span class="gl">WiFi</span><span class="track"><i class="tk" style="left:30%"></i><i class="tk" style="left:50%"></i><span class="fill" id="gWifi"></span></span><span class="gv" id="gWifiV">--</span></div>
+              </div>
             </div>
-            <div>
-              <div class="form-label" style="margin-bottom:8px;">WiFi 详细信息</div>
-              <table class="info-table">
-                <tr><td>当前 SSID</td><td id="wfSsid">--</td></tr>
-                <tr><td>IP 地址</td><td id="wfIp">--</td></tr>
-                <tr><td>网关</td><td id="wfGw">--</td></tr>
-                <tr><td>子网掩码</td><td id="wfMask">--</td></tr>
-                <tr><td>DNS 服务器</td><td id="wfDns">--</td></tr>
-                <tr><td>MAC 地址</td><td id="wfMac">--</td></tr>
-                <tr><td>路由器 BSSID</td><td id="wfBssid">--</td></tr>
-                <tr><td>WiFi 信道</td><td id="wfChan">--</td></tr>
-              </table>
+
+            <div class="card-grid" style="margin-bottom:16px;">
+              <div id="m2DetailBlock">
+                <div class="form-label" style="margin-bottom:8px;">SIM1 卡明细 (主号 · 下方卡槽)</div>
+                <table class="info-table">
+                  <tr><td>本机号码/备注</td><td id="m2Phone">--</td></tr>
+                  <tr><td>运营商</td><td id="m2Op">--</td></tr>
+                  <tr><td>模组状态</td><td id="m2Status">--</td></tr>
+                  <tr><td>SIM 状态</td><td id="m2Sim">--</td></tr>
+                  <tr><td>信号 (CSQ)</td><td id="m2Csq">--</td></tr>
+                  <tr><td>IMEI</td><td id="m2Imei">--</td></tr>
+                  <tr><td>ICCID</td><td id="m2Iccid">--</td></tr>
+                  <tr><td>IMSI</td><td id="m2Imsi">--</td></tr>
+                  <tr><td>APN</td><td id="m2Apn">--</td></tr>
+                </table>
+              </div>
+              <div>
+                <div class="form-label" style="margin-bottom:8px;">SIM2 卡明细 (副号 · 上方卡槽)</div>
+                <table class="info-table">
+                  <tr><td>本机号码/备注</td><td id="tPhone">--</td></tr>
+                  <tr><td>运营商</td><td id="tOp">--</td></tr>
+                  <tr><td>模组状态</td><td id="tModem">--</td></tr>
+                  <tr><td>上网 IP（蜂窝）</td><td id="tCellIp">--</td></tr>
+                  <tr><td>IMEI</td><td id="tImei">--</td></tr>
+                  <tr><td>ICCID</td><td id="tIccid">--</td></tr>
+                  <tr><td>IMSI</td><td id="tImsi">--</td></tr>
+                  <tr><td>APN</td><td id="tApn">--</td></tr>
+                </table>
+              </div>
+            </div>
+
+            <div class="card-grid">
+              <div>
+                <div class="form-label" style="margin-bottom:8px;">转发与系统</div>
+                <table class="info-table">
+                  <tr><td>待转发 / 推送队列 / 待发短信 / 邮件队列</td><td id="tQueue">--</td></tr>
+                  <tr><td>运行时长</td><td id="dvUptime">--</td></tr>
+                  <tr><td>复位原因</td><td id="tReset">--</td></tr>
+                  <tr><td>时间同步</td><td id="tTime">--</td></tr>
+                  <tr><td>邮件通知</td><td id="cfgEmail">--</td></tr>
+                  <tr><td>推送通道</td><td id="cfgPush">--</td></tr>
+                  <tr><td>管理员号码</td><td id="cfgAdmin">--</td></tr>
+                </table>
+                <div class="form-label" style="margin:16px 0 8px;">设备 / 固件信息</div>
+                <table class="info-table">
+                  <tr><td>制造商</td><td id="dvMfr">--</td></tr>
+                  <tr><td>模组型号</td><td id="dvModel">--</td></tr>
+                  <tr><td>模组固件</td><td id="dvFw">--</td></tr>
+                  <tr><td>主控固件</td><td id="dvEspVer">--</td></tr>
+                  <tr><td>空闲堆</td><td id="dvHeap">--</td></tr>
+                  <tr><td>最大可分配块</td><td id="tMaxBlock">--</td></tr>
+                  <tr><td id="dvTempLabel">芯片温度（片内）</td><td id="dvTemp">--</td></tr>
+                </table>
+              </div>
+              <div>
+                <div class="form-label" style="margin-bottom:8px;">WiFi 详细信息</div>
+                <table class="info-table">
+                  <tr><td>当前 SSID</td><td id="wfSsid">--</td></tr>
+                  <tr><td>IP 地址</td><td id="wfIp">--</td></tr>
+                  <tr><td>网关</td><td id="wfGw">--</td></tr>
+                  <tr><td>子网掩码</td><td id="wfMask">--</td></tr>
+                  <tr><td>DNS 服务器</td><td id="wfDns">--</td></tr>
+                  <tr><td>MAC 地址</td><td id="wfMac">--</td></tr>
+                  <tr><td>路由器 BSSID</td><td id="wfBssid">--</td></tr>
+                  <tr><td>WiFi 信道</td><td id="wfChan">--</td></tr>
+                </table>
+              </div>
             </div>
           </div>
         </div>
-      </details>
+      </div>
     </div>

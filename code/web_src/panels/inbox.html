@@ -1,34 +1,48 @@
 <div class="panel" id="panel-inbox" role="region" aria-label="收发短信">
-      <div class="card">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">短信</h1>
+          <p class="page-desc">双卡收发记录、验证码提取与批量管理</p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-white btn-pill" onclick="loadMessages()">刷新</button>
+          <button type="button" class="btn btn-primary btn-pill" onclick="openSmsModal()">写短信</button>
+        </div>
+      </div>
+
+      <div class="card inbox-shell">
         <div class="card-header">
           <div class="msg-tabs">
             <button type="button" class="msg-tab active" id="tabRecv" onclick="smsTab('recv')">已接收<span class="tab-cnt" id="cntRecv"></span></button>
             <button type="button" class="msg-tab" id="tabSent" onclick="smsTab('sent')">已发送<span class="tab-cnt" id="cntSent"></span></button>
           </div>
-          <select id="smsSlotFilter" class="form-select" style="width:auto;max-width:110px;" onchange="smsPage=1;renderMessages()"><option value="">全部卡槽</option><option value="sim1">SIM1 (主号)</option><option value="sim2">SIM2 (副号)</option></select>
+          <select id="smsSlotFilter" class="form-select" style="width:auto;max-width:116px;" onchange="smsPage=1;renderMessages()"><option value="">全部卡槽</option><option value="sim1">SIM1 (主号)</option><option value="sim2">SIM2 (副号)</option></select>
           <input id="smsSearch" class="form-input msg-search" placeholder="搜索发件人或正文…" oninput="smsPage=1;renderMessages()">
-          <button class="btn btn-secondary btn-sm" onclick="loadMessages()">刷新</button>
-          <button class="btn btn-primary btn-sm" onclick="openSmsModal()">发短信</button>
         </div>
-        <div class="card-body">
-          <div class="msg-toolbar" id="smsBatchBar" style="display:none;">
-            <label class="msg-chk-wrap"><input type="checkbox" id="smsSelectAll" onchange="toggleSelectAllPage(this.checked)"><span>全选本页</span></label>
-            <span class="msg-sel-cnt" id="smsSelCount">已选 0 条</span>
-            <div class="msg-toolbar-actions">
-              <button type="button" class="btn btn-danger btn-sm" id="smsDelSelBtn" onclick="deleteSelectedMsgs()" disabled>删除选中</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="smsClearBtn" onclick="clearAllMsgs()">清空列表</button>
+        <div class="msg-split">
+          <div class="msg-list-pane">
+            <div class="msg-toolbar" id="smsBatchBar" style="display:none;">
+              <label class="msg-chk-wrap"><input type="checkbox" id="smsSelectAll" onchange="toggleSelectAllPage(this.checked)"><span>全选本页</span></label>
+              <span class="msg-sel-cnt" id="smsSelCount">已选 0 条</span>
+              <div class="msg-toolbar-actions">
+                <button type="button" class="btn btn-danger btn-sm" id="smsDelSelBtn" onclick="deleteSelectedMsgs()" disabled>删除选中</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="smsClearBtn" onclick="clearAllMsgs()">清空列表</button>
+              </div>
+            </div>
+            <div id="inboxList">加载中...</div>
+            <div class="msg-pager" id="smsPager" style="display:none;">
+              <button type="button" class="btn btn-secondary btn-sm" id="smsPrevBtn" onclick="goSmsPage(-1)">上一页</button>
+              <span class="msg-page-info" id="smsPageInfo"></span>
+              <button type="button" class="btn btn-secondary btn-sm" id="smsNextBtn" onclick="goSmsPage(1)">下一页</button>
+              <select id="smsPageSizeSel" class="form-select msg-pagesize" onchange="changeSmsPageSize(this.value)">
+                <option value="15" selected>15条/页</option>
+                <option value="30">30条/页</option>
+                <option value="50">50条/页</option>
+              </select>
             </div>
           </div>
-          <div id="inboxList">加载中...</div>
-          <div class="msg-pager" id="smsPager" style="display:none;">
-            <button type="button" class="btn btn-secondary btn-sm" id="smsPrevBtn" onclick="goSmsPage(-1)">上一页</button>
-            <span class="msg-page-info" id="smsPageInfo"></span>
-            <button type="button" class="btn btn-secondary btn-sm" id="smsNextBtn" onclick="goSmsPage(1)">下一页</button>
-            <select id="smsPageSizeSel" class="form-select msg-pagesize" onchange="changeSmsPageSize(this.value)">
-              <option value="15" selected>15条/页</option>
-              <option value="30">30条/页</option>
-              <option value="50">50条/页</option>
-            </select>
+          <div class="msg-detail-pane" id="msgSplitDetail" aria-label="短信详情">
+            <div class="msg-detail-empty">点击左侧短信查看详情与操作</div>
           </div>
         </div>
       </div>

@@ -140,6 +140,25 @@ async function run() {
   assert.equal(elements.tabRecv.classList.contains('active'), false);
   assert.equal(elements.tabSent.classList.contains('active'), true);
 
+  // 4b. 跨响应式断点缩放（移动端抽屉 -> 桌面分栏 -> 移动端）：自动关闭抽屉遮罩并同步分栏，避免遮挡与重复 ID
+  elements.msgSplitDetail = createElement('div', 'msgSplitDetail');
+  c.currentPanel = 'inbox';
+  c.window.innerWidth = 600;
+  c.openMsgDrawer(7);
+  assert.equal(elements.msgDrawer.classList.contains('show'), true);
+  assert.equal(elements.drawerBg.classList.contains('show'), true);
+  c.window.innerWidth = 1200;
+  c.syncInboxLayoutOnResize();
+  assert.equal(elements.msgDrawer.classList.contains('show'), false, '放大到桌面分栏时必须关闭原抽屉');
+  assert.equal(elements.drawerBg.classList.contains('show'), false, '放大到桌面分栏时必须关闭原遮罩');
+  assert.equal(elements.drawerBody.innerHTML, '', '切到桌面分栏时应清空抽屉内容避免重复 ID');
+  assert.match(elements.msgSplitDetail.innerHTML, /deleteMsg\(7, true\)/, '桌面分栏应自动渲染当前短信详情');
+  c.window.innerWidth = 600;
+  c.syncInboxLayoutOnResize();
+  assert.equal(elements.msgSplitDetail.innerHTML, '', '缩回移动端时应清空分栏内容避免重复 ID');
+  delete elements.msgSplitDetail;
+  delete c.window.innerWidth;
+
   // 5. CSS 压缩产物验证：calc(100% + 2px) 空格完整保留
   const assetsCpp = fs.readFileSync(path.join(__dirname, '../code/web_assets.cpp'), 'utf8');
   const match = assetsCpp.match(/WEB_APP_CSS_DATA\[\]\s*=\s*\{([^}]+)\}/);

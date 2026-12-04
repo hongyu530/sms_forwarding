@@ -40,11 +40,11 @@
               </div>
               <div class="st-task-foot">
                 <span class="form-hint" style="margin:0;">周期建议小于运营商要求（giffgaff 180 天设 175）；指定卡时保号前自动切换、完成后切回原卡</span>
-                <span class="btn-row"><button type="button" class="btn btn-secondary btn-sm" onclick="kaRun()">立即执行</button><button type="button" class="btn btn-secondary btn-sm" onclick="kaReset()">重置基准日</button></span>
+                <span class="btn-row btn-row-compact"><button type="button" class="btn btn-secondary btn-sm" onclick="kaRun()">立即执行</button><button type="button" class="btn btn-secondary btn-sm" onclick="kaReset()">重置基准日</button></span>
               </div>
+              <button type="submit" class="btn btn-primary btn-block card-form-submit">保存 SIM 保号</button>
             </div>
           </div>
-          <button type="submit" class="btn btn-primary btn-block btn-save">保存 SIM 保号</button>
           </form>
 
         <!-- 系统定时（每天固定小时执行） -->
@@ -62,15 +62,15 @@
               <label class="system-task-time"><input class="form-input" type="number" name="hbHour" value="%HB_HOUR%" min="0" max="23" aria-label="每日心跳小时"><span>时</span></label>
             </div>
             <div class="system-task-row">
-              <label class="switch-inline"><input type="checkbox" class="switch-input" name="smsHealthEnabled" %SMS_HEALTH_CHECKED%><span class="switch-slider"></span><span>短信组件体检 (SIM2)</span></label>
+              <label class="switch-inline"><input type="checkbox" class="switch-input" name="smsHealthEnabled" %SMS_HEALTH_CHECKED%><span class="switch-slider"></span><span>短信组件体检 (双卡)</span></label>
               <label class="system-task-time"><input class="form-input" type="number" name="smsHealthHour" value="%SMS_HEALTH_HOUR%" min="0" max="23" aria-label="每日短信体检小时"><span>时</span></label>
             </div>
             <label class="switch-inline system-task-notify"><input type="checkbox" class="switch-input" name="smsHealthNotify" %SMS_HEALTH_NOTIFY_CHECKED%><span class="switch-slider"></span><span>体检发现异常时推送 / 邮件提醒</span></label>
             <p class="form-hint">按设备本地时间 0–23 时执行，需先同步时间；心跳错过时刻会在当天补发。</p>
-            <details class="task-help"><summary>短信体检说明</summary><p class="form-hint">检查注册、PDU、CNMI 和短信存储。异常时先重配复查，仍未恢复则硬重启模组；无法验证运营商是否实际投递新短信。</p></details>
+            <details class="task-help"><summary>短信体检说明</summary><p class="form-hint">检查双卡注册、PDU、CNMI 和短信存储（未插卡槽位自动跳过）。异常时先重配复查，仍未恢复则触发恢复或提醒；无法验证运营商是否实际投递新短信。</p></details>
+            <button type="submit" class="btn btn-primary btn-block card-form-submit">保存系统定时</button>
           </div>
         </div>
-        <button type="submit" class="btn btn-primary btn-block btn-save">保存系统定时</button>
         </form>
         </div>
 

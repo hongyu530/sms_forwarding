@@ -16,9 +16,9 @@
             <div class="form-group"><label class="form-label">密码 / 授权码</label><input class="form-input" type="password" name="smtpPass" value="%SMTP_PASS%" placeholder="留空不修改授权码"></div>
           </div>
           <div class="form-group"><label class="form-label">接收邮件地址</label><input class="form-input" type="text" name="smtpSendTo" value="%SMTP_SEND_TO%" placeholder="receiver@example.com"></div>
+          <button type="submit" class="btn btn-primary btn-block card-form-submit">保存邮件设置</button>
         </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-block btn-save">保存邮件设置</button>
       </form>
       <form action="/save" method="POST" id="mainForm3">
       <input type="hidden" name="pushForm" value="1">
@@ -29,9 +29,9 @@
           %PUSH_CHANNELS%
           <button type="button" class="btn btn-secondary btn-add" id="addChannelBtn" onclick="addChannel()" style="margin-top:8px;">+ 添加推送通道</button>
           <p class="form-hint" style="margin-top:8px;">删除通道会清空该槽位保存的 URL、密钥和高级参数，点击下方“保存推送通道”后生效；转发规则中对该槽位的引用不会自动删除。</p>
+          <button type="submit" class="btn btn-primary btn-block card-form-submit">保存推送通道</button>
         </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-block btn-save">保存推送通道</button>
       </form>
       </div>
       <div>
@@ -44,9 +44,9 @@
             <input class="form-input" type="text" name="adminPhone" value="%ADMIN_PHONE%" placeholder="+447700900456">
             <p class="form-hint">此号码可通过短信发送远程指令（SMS:号码:内容 发短信、RESET 重启）</p>
           </div>
+          <button type="submit" class="btn btn-primary btn-block card-form-submit">保存管理员号码</button>
         </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-block btn-save">保存管理员号码</button>
       </form>
       <form action="/save" method="POST">
       <input type="hidden" name="callForm" value="1">
@@ -55,7 +55,7 @@
         <div class="card-body">
           <label class="switch-row"><span class="switch-text">启用来电通知</span><input type="checkbox" class="switch-input" name="callNotifyEnabled" %CALLNOTIFY_CHECKED%><span class="switch-slider"></span></label>
           <p class="form-hint">有来电时把主叫号码通过与短信相同的通道（已启用的推送 + 邮件）推送；号码被运营商隐藏时显示为未知号码。设备只通知、不接听也不回拨。黑名单号码来电不通知。</p>
-          <button type="submit" class="btn btn-primary btn-block btn-save" style="margin-top:4px;">保存来电通知</button>
+          <button type="submit" class="btn btn-primary btn-block card-form-submit">保存来电通知</button>
         </div>
       </div>
       </form>
@@ -68,9 +68,9 @@
             <textarea class="form-textarea" name="numberBlackList" rows="5" placeholder="每行一个号码">%NUMBER_BLACK_LIST%</textarea>
             <p class="form-hint">黑名单号码发来的短信和来电将被自动忽略</p>
           </div>
+          <button type="submit" class="btn btn-primary btn-block card-form-submit">保存号码黑名单</button>
         </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-block btn-save">保存号码黑名单</button>
       </form>
       <form action="/save" method="POST">
         <input type="hidden" name="rulesForm" value="1">
@@ -89,9 +89,9 @@
               </div>
               <div class="result-box" id="rtResult" role="status" aria-live="polite"></div>
             </div>
+            <button type="submit" class="btn btn-primary btn-block card-form-submit">保存转发规则</button>
           </div>
         </div>
-        <button type="submit" class="btn btn-primary btn-block btn-save">保存转发规则</button>
       </form>
       </div>
       </div>

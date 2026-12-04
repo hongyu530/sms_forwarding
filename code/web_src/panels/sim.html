@@ -22,9 +22,9 @@
             <div class="form-group"><label class="form-label" for="sim1PhoneCfgIn">本机号码 / 备注（手填）</label>
               <input class="form-input" type="text" id="sim1PhoneCfgIn" name="sim1Phone" placeholder="留空自动读取(如 +639524082982)，或填主号备注">
               <p class="form-hint">支持 AT+CNUM 自动读号的卡留空即可自动显示；若填写则覆盖显示在概览页与短信转发标签中。</p></div>
+            <button type="submit" class="btn btn-primary btn-block card-form-submit">保存 SIM1 蜂窝设置</button>
           </div>
         </div>
-        <button type="submit" class="btn btn-primary btn-block btn-save">保存 SIM1 蜂窝设置</button>
         </form>
         <form action="/save" method="POST" id="simFormEl" style="display:none">
         <input type="hidden" name="simForm" value="1">
@@ -68,7 +68,7 @@
             </details>
           </div>
         </div>
-        <button type="submit" class="btn btn-primary btn-block btn-save">保存蜂窝设置</button>
+        <button type="submit" class="btn btn-primary btn-block btn-save">保存 SIM2 蜂窝设置</button>
         </form>
         </div>
         <div class="sim-stack">

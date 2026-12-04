@@ -799,27 +799,53 @@
       }).catch(function(e){setResult(r, 'result-box result-error', '请求失败: '+e);});
     }
 
-    // ---- Flight Mode ----
+    // ---- Device Maintenance Slot & Flight Mode ----
+    var maintSlot = 1;
+    var maintBusy = false;
+    function setMaintControlsDisabled(disabled){
+      maintBusy = !!disabled;
+      ['maintRebootBtn','flightBtn','flightQueryBtn','maintSlot1','maintSlot2'].forEach(function(id){
+        var el = document.getElementById(id);
+        if(!el) return;
+        if(id==='maintSlot1' && !m2Available){ el.disabled = true; return; }
+        el.disabled = maintBusy;
+      });
+    }
+    function selectMaintSlot(slot){
+      if(maintBusy) return;
+      if(slot===1 && !m2Available) slot = 2;
+      maintSlot = (slot===1) ? 1 : 2;
+      var s1 = document.getElementById('maintSlot1'), s2 = document.getElementById('maintSlot2');
+      if(s1){ s1.classList.toggle('active', maintSlot===1); s1.setAttribute('aria-selected', maintSlot===1 ? 'true' : 'false'); }
+      if(s2){ s2.classList.toggle('active', maintSlot===2); s2.setAttribute('aria-selected', maintSlot===2 ? 'true' : 'false'); }
+    }
+    function getMaintResultEl(slot){
+      return document.getElementById('maintModemResult') || document.getElementById('flightResult'+slot) || document.getElementById('flightResult');
+    }
     function queryFlightMode(slot){
-      slot=(slot===1)?1:2;
-      var r=document.getElementById('flightResult'+slot)||document.getElementById('flightResult');
-      setResult(r, 'result-box result-loading', '查询中...');
-      fetch('/flight?action=query&slot='+slot,{cache:'no-store'}).then(jsonOrThrow).then(function(d){
+      if(maintBusy) return;
+      var targetSlot = (slot===1 || slot===2) ? slot : maintSlot;
+      var r = getMaintResultEl(targetSlot);
+      setMaintControlsDisabled(true);
+      setResult(r, 'result-box result-loading', '正在查询 SIM'+targetSlot+' 飞行模式...');
+      fetch('/flight?action=query&slot='+targetSlot,{cache:'no-store'}).then(jsonOrThrow).then(function(d){
         if(d.success){setResult(r, 'result-box result-info', d.message);}
-        else{setResult(r, 'result-box result-error', '查询失败: '+d.message);}
-      }).catch(function(e){setResult(r, 'result-box result-error', '请求失败: '+e);});
+        else{setResult(r, 'result-box result-error', 'SIM'+targetSlot+' 查询失败: '+d.message);}
+      }).catch(function(e){setResult(r, 'result-box result-error', 'SIM'+targetSlot+' 请求失败: '+e);})
+        .finally(function(){setMaintControlsDisabled(false);});
     }
     function toggleFlightMode(slot){
-      slot=(slot===1)?1:2;
-      if(!confirm('确定要切换 SIM'+slot+' 飞行模式吗？'))return;
-      var b=document.getElementById('flightBtn'+slot)||document.getElementById('flightBtn');
-      var r=document.getElementById('flightResult'+slot)||document.getElementById('flightResult');
-      if(b)b.disabled=true;setResult(r, 'result-box result-loading', '切换中...');
-      csrfFetch('/flight?action=toggle&slot='+slot,{method:'POST',cache:'no-store'}).then(jsonOrThrow).then(function(d){
-        if(b)b.disabled=false;
+      if(maintBusy) return;
+      var targetSlot = (slot===1 || slot===2) ? slot : maintSlot;
+      if(!confirm('确定要切换 SIM'+targetSlot+' 飞行模式吗？'))return;
+      var r = getMaintResultEl(targetSlot);
+      setMaintControlsDisabled(true);
+      setResult(r, 'result-box result-loading', '正在切换 SIM'+targetSlot+' 飞行模式...');
+      csrfFetch('/flight?action=toggle&slot='+targetSlot,{method:'POST',cache:'no-store'}).then(jsonOrThrow).then(function(d){
         if(d.success){setResult(r, 'result-box result-success', d.message);}
-        else{setResult(r, 'result-box result-error', '切换失败: '+d.message);}
-      }).catch(function(e){if(b)b.disabled=false;setResult(r, 'result-box result-error', '请求失败: '+e);});
+        else{setResult(r, 'result-box result-error', 'SIM'+targetSlot+' 切换失败: '+d.message);}
+      }).catch(function(e){setResult(r, 'result-box result-error', 'SIM'+targetSlot+' 请求失败: '+e);})
+        .finally(function(){setMaintControlsDisabled(false);});
     }
 
     // ---- NTP 立即校时 ----
@@ -835,22 +861,25 @@
 
     // ---- Modem Control ----
     function modemAction(slotOrAction, maybeAction){
-      var slot=(typeof slotOrAction==='number')?slotOrAction:2;
+      if(maintBusy) return;
+      var targetSlot=(typeof slotOrAction==='number')?slotOrAction:maintSlot;
       var action=(typeof slotOrAction==='number')?maybeAction:slotOrAction;
-      var names={'restart':'软重启','hardreset':'硬重启'};
+      var names={'restart':'软重启','hardreset':'重启模组'};
       var name=names[action]||action;
-      var resultEl=document.getElementById('modemRstResult'+slot)||document.getElementById('modemRstResult');
+      var resultEl=document.getElementById('maintModemResult')||document.getElementById('modemRstResult'+targetSlot)||document.getElementById('modemRstResult');
       if(action==='hardreset'){
-        if(!confirm('硬重启将重新初始化 SIM'+slot+' 模组（AT 无响应时触发按键脉冲拉起），确定继续？'))return;
+        if(!confirm('确定重启 SIM'+targetSlot+' 模组？（排队后在后台执行：AT 正常时走软重启，AT 无响应时尝试脉冲拉起，约 15 秒恢复）'))return;
       }
-      setResult(resultEl, 'result-box result-loading', 'SIM'+slot+' '+name+'请求提交中...');
-      csrfFetch('/modem?action='+action+'&slot='+slot,{method:'POST',cache:'no-store'}).then(jsonOrThrow).then(function(d){
+      setMaintControlsDisabled(true);
+      setResult(resultEl, 'result-box result-loading', '正在提交 SIM'+targetSlot+' '+name+'请求...');
+      csrfFetch('/modem?action='+action+'&slot='+targetSlot,{method:'POST',cache:'no-store'}).then(jsonOrThrow).then(function(d){
         if(d.success){
           setResult(resultEl, 'result-box result-info', d.message);
         }else{
-          setResult(resultEl, 'result-box result-error', name+'失败: '+(d.message||'未知错误'));
+          setResult(resultEl, 'result-box result-error', 'SIM'+targetSlot+' '+name+'失败: '+(d.message||'未知错误'));
         }
-      }).catch(function(e){setResult(resultEl, 'result-box result-error', '请求失败: '+e);});
+      }).catch(function(e){setResult(resultEl, 'result-box result-error', 'SIM'+targetSlot+' 请求失败: '+e);})
+        .finally(function(){setMaintControlsDisabled(false);});
     }
 
     // ---- AT Terminal ----
@@ -1634,6 +1663,11 @@
         var simTabs = document.getElementById('simSettingsTabs');
         if (simTabs) simTabs.style.display = m2Enabled ? '' : 'none';
         if (!m2Enabled) switchSimSettingsTab('sim2');
+        var maintSlot1El = document.getElementById('maintSlot1');
+        if (maintSlot1El) {
+          maintSlot1El.disabled = !m2Enabled || maintBusy;
+          if (!m2Enabled && maintSlot === 1) selectMaintSlot(2);
+        }
         if (m2Card && m2Enabled) {
           m2Card.style.display = '';
           var m2 = d.modem2;

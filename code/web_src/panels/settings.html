@@ -79,31 +79,22 @@
         <div class="card">
           <div class="card-header">设备维护</div>
           <div class="card-body">
-            <div class="btn-row"><button class="btn btn-secondary" onclick="sysReboot()">重启设备</button><button class="btn btn-danger" onclick="sysFactory()">恢复出厂</button></div>
+            <div class="btn-row btn-row-compact"><button type="button" class="btn btn-secondary" onclick="sysReboot()">重启设备</button><button type="button" class="btn btn-danger" onclick="sysFactory()">恢复出厂</button></div>
             <p class="form-hint">恢复出厂将清空包括 WiFi 凭据在内的全部已保存配置并重启（重启后将开启配网热点，除非固件内置了默认 WiFi）</p>
             <div class="result-box" id="sysResult" role="status" aria-live="polite"></div>
             <div class="settings-tool-group">
-              <span class="form-label">4G 模组 (SIM1 · 主号)</span>
-              <div class="btn-row"><button type="button" class="btn btn-secondary" onclick="modemAction(1,'restart')">SIM1 软重启</button><button type="button" class="btn btn-secondary" onclick="modemAction(1,'hardreset')">SIM1 硬重启</button></div>
-              <div class="result-box" id="modemRstResult1" role="status" aria-live="polite"></div>
-            </div>
-            <div class="settings-tool-group">
-              <span class="form-label">飞行模式 (SIM1 · 主号)</span>
-              <div class="btn-row"><button type="button" class="btn btn-secondary" id="flightBtn1" onclick="toggleFlightMode(1)">切换飞行模式</button><button type="button" class="btn btn-secondary" onclick="queryFlightMode(1)">查询状态</button></div>
-              <p class="form-hint">开启后关闭射频，无法收发短信；模组或设备重启后会恢复全功能射频。</p>
-              <div class="result-box" id="flightResult1" role="status" aria-live="polite"></div>
-            </div>
-            <div class="settings-tool-group">
-              <span class="form-label">4G 模组 (SIM2 · 副号)</span>
-              <div class="btn-row"><button type="button" class="btn btn-secondary" onclick="modemAction(2,'restart')">SIM2 软重启</button><button type="button" class="btn btn-secondary" onclick="modemAction(2,'hardreset')">SIM2 硬重启</button></div>
-              <div class="result-box" id="modemRstResult2" role="status" aria-live="polite"></div>
-              <details class="task-help"><summary>软重启与硬重启的区别</summary><p class="form-hint">软重启发送 AT+CFUN=1,1；硬重启在模组仍响应 AT 时同样执行 AT+CFUN=1,1，仅在 AT 无响应（卡死/关机态）时通过 PWR_ON/OFF 按键脚发 2.5 秒脉冲拉起（不切断常供电源 VBAT）。两者均不重启 ESP32 主控，提交后需等待约 15 秒重新注网。</p></details>
-            </div>
-            <div class="settings-tool-group">
-              <span class="form-label">飞行模式 (SIM2 · 副号)</span>
-              <div class="btn-row"><button type="button" class="btn btn-secondary" id="flightBtn2" onclick="toggleFlightMode(2)">切换飞行模式</button><button type="button" class="btn btn-secondary" onclick="queryFlightMode(2)">查询状态</button></div>
-              <p class="form-hint">开启后关闭射频，无法收发短信；模组或设备重启后会恢复全功能射频。</p>
-              <div class="result-box" id="flightResult2" role="status" aria-live="polite"></div>
+              <span class="form-label">4G 模组控制</span>
+              <div class="seg-control" id="maintSlotTabs" role="tablist" aria-label="维护目标模组">
+                <button type="button" class="seg-btn active" id="maintSlot1" role="tab" aria-selected="true" onclick="selectMaintSlot(1)"><span class="msg-chip sim1">SIM1</span> 主号</button>
+                <button type="button" class="seg-btn" id="maintSlot2" role="tab" aria-selected="false" onclick="selectMaintSlot(2)"><span class="msg-chip sim2">SIM2</span> 副号</button>
+              </div>
+              <div class="btn-row btn-row-compact">
+                <button type="button" class="btn btn-secondary" id="maintRebootBtn" onclick="modemAction(maintSlot,'hardreset')">重启模组</button>
+                <button type="button" class="btn btn-secondary" id="flightBtn" onclick="toggleFlightMode(maintSlot)">切换飞行模式</button>
+                <button type="button" class="btn btn-secondary" id="flightQueryBtn" onclick="queryFlightMode(maintSlot)">查飞行状态</button>
+              </div>
+              <div class="result-box" id="maintModemResult" role="status" aria-live="polite"></div>
+              <details class="task-help"><summary>操作说明</summary><p class="form-hint">重启模组为后台排队执行（约 15 秒，不重启 ESP32）：AT 正常时发送 AT+CFUN=1,1，AT 无响应时尝试通过 PWR_ON/OFF 引脚脉冲拉起（不切断常供电源 VBAT）。飞行模式开启后关闭射频、无法收发短信，模组或设备重启后会恢复全功能射频。</p></details>
             </div>
           </div>
         </div>

@@ -364,6 +364,19 @@
         bar.appendChild(b);
       });
     }
+    function switchInnerTab(group, key, btn) {
+      if (btn && btn.parentElement) {
+        btn.parentElement.querySelectorAll('.inner-tab').forEach(function(t) {
+          var on = (t === btn);
+          t.classList.toggle('active', on);
+          t.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+      }
+      document.querySelectorAll('[data-inner-group="' + group + '"]').forEach(function(p) {
+        p.classList.toggle('active', p.dataset && p.dataset.innerKey === key);
+      });
+    }
+
     function activateNav(name) {
       var grp = navGroupOf(name);
       document.querySelectorAll('.sidebar-nav a, .mobile-nav a').forEach(function(a) {

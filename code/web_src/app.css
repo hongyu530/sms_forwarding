@@ -269,6 +269,17 @@ body {
 }
 .subnav-btn:hover { color: var(--ink); }
 .subnav-btn.active { background: var(--canvas); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-seg); }
+.inner-tabs { display: inline-flex; gap: 3px; padding: 3px; background: var(--canvas-hover); border-radius: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.inner-tab { border: 0; background: transparent; color: var(--mute); padding: 6px 14px; border-radius: 7px; font: 500 var(--fs-sub)/1.2 var(--sans); cursor: pointer; transition: background 0.14s, color 0.14s, box-shadow 0.14s; }
+.inner-tab:hover { color: var(--ink); }
+.inner-tab.active { background: var(--canvas); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-seg); }
+.inner-pane { display: none; }
+.inner-pane.active { display: block; }
+.detail-disclosure > summary { list-style: none; cursor: pointer; }
+.detail-disclosure > summary::-webkit-details-marker { display: none; }
+.detail-disclosure > summary .disclosure-hint { margin-left: auto; font-size: var(--fs-sub); font-weight: 500; color: var(--accent); }
+.detail-disclosure[open] > summary .disclosure-hint::after { content: "（点击收起）"; }
+.detail-disclosure:not([open]) > summary .disclosure-hint::after { content: "展开查看"; }
 
 .panel form { max-width: none; min-width: 0; }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: var(--layout-gap); align-items: start; }

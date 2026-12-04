@@ -1,6 +1,14 @@
 <div class="panel" id="panel-sim" role="region" aria-label="网络设置">
-      <div class="card-grid sim-grid">
-        <div class="sim-stack">
+      <div class="inner-tabs" role="tablist" aria-label="网络设置分类">
+        <button type="button" class="inner-tab active" role="tab" aria-selected="true" onclick="switchInnerTab('sim','cell',this)">蜂窝卡槽</button>
+        <button type="button" class="inner-tab" role="tab" aria-selected="false" onclick="switchInnerTab('sim','esim',this)">eSIM 管理</button>
+        <button type="button" class="inner-tab" role="tab" aria-selected="false" onclick="switchInnerTab('sim','wifi',this)">WiFi</button>
+        <button type="button" class="inner-tab" role="tab" aria-selected="false" onclick="switchInnerTab('sim','call',this)">呼叫转移</button>
+      </div>
+
+      <!-- Tab 1: 蜂窝卡槽 -->
+      <div class="inner-pane active" data-inner-group="sim" data-inner-key="cell">
+        <div class="sim-stack" style="max-width:760px;">
         <div class="sim-tabs" id="simSettingsTabs" role="tablist" aria-label="蜂窝设置卡槽切换">
           <button type="button" class="sim-tab active" id="simTab1" role="tab" aria-selected="true" onclick="switchSimSettingsTab('sim1')"><span class="msg-chip sim1">SIM1 主号</span> 蜂窝设置</button>
           <button type="button" class="sim-tab" id="simTab2" role="tab" aria-selected="false" onclick="switchSimSettingsTab('sim2')"><span class="msg-chip sim2">SIM2 副号</span> 蜂窝设置</button>
@@ -11,46 +19,68 @@
           <div class="card-header">蜂窝数据设置 (SIM1 · 主号)<span class="msg-chip sim1" style="margin-left:auto;">SIM1 主号</span></div>
           <div class="card-body">
             <div class="form-group"><label class="switch-row"><span class="switch-text">允许蜂窝数据（流量）</span><input type="checkbox" class="switch-input" id="sim1DataEnabledIn" name="sim1DataEnabled"><span class="switch-slider"></span></label>
-              <p class="form-hint" style="color:var(--error);font-weight:600">注意：开启会产生蜂窝流量；本机经 WiFi 转发时通常无需开启，建议保持关闭。</p>
+              <p class="form-hint" style="color:var(--error-text);font-weight:600">注意：开启会产生蜂窝流量；本机经 WiFi 转发时通常无需开启，建议保持关闭。</p>
               <p class="form-hint">默认关闭=禁用 PDP，零流量。仅在需要保号流量或蜂窝出口时临时开启。</p></div>
             <div class="form-group"><label class="switch-row"><span class="switch-text">允许数据漫游</span><input type="checkbox" class="switch-input" id="sim1RoamingEnabledIn" name="sim1RoamingEnabled"><span class="switch-slider"></span></label>
               <p class="form-hint">关闭后处于漫游网络(CEREG=5)时不激活数据 PDP、不跑漫游流量；短信接收不受数据漫游开关限制。</p></div>
-            <div class="form-group"><label class="form-label" for="sim1ApnIn">APN</label><input class="form-input" type="text" id="sim1ApnIn" name="sim1Apn" placeholder="留空=运营商自动（如 cmnet）"></div>
-            <div class="form-group"><label class="form-label" for="sim1OperatorPlmnIn">运营商</label>
-              <input class="form-input" type="text" id="sim1OperatorPlmnIn" name="sim1OperatorPlmn" placeholder="留空 = 自动注册（推荐）" list="plmnList">
-              <p class="form-hint">从列表选运营商或手动填 PLMN(MCC+MNC，国外同理)。锁定不可达网络会失网，不确定请留空自动。</p></div>
             <div class="form-group"><label class="form-label" for="sim1PhoneCfgIn">本机号码 / 备注（手填）</label>
               <input class="form-input" type="text" id="sim1PhoneCfgIn" name="sim1Phone" placeholder="留空自动读取(如 +639524082982)，或填主号备注">
               <p class="form-hint">支持 AT+CNUM 自动读号的卡留空即可自动显示；若填写则覆盖显示在概览页与短信转发标签中。</p></div>
+            <details class="config-disclosure" style="margin-top:12px;">
+              <summary>高级蜂窝设置（APN / 运营商 PLMN）</summary>
+              <div class="config-disclosure-body">
+                <div class="form-group"><label class="form-label" for="sim1ApnIn">APN</label><input class="form-input" type="text" id="sim1ApnIn" name="sim1Apn" placeholder="留空=运营商自动（如 cmnet）"></div>
+                <div class="form-group"><label class="form-label" for="sim1OperatorPlmnIn">运营商</label>
+                  <input class="form-input" type="text" id="sim1OperatorPlmnIn" name="sim1OperatorPlmn" placeholder="留空 = 自动注册（推荐）" list="plmnList">
+                  <p class="form-hint">从列表选运营商或手动填 PLMN(MCC+MNC，国外同理)。锁定不可达网络会失网，不确定请留空自动。</p></div>
+              </div>
+            </details>
             <button type="submit" class="btn btn-primary btn-block card-form-submit">保存 SIM1 蜂窝设置</button>
           </div>
         </div>
         </form>
+        <div class="card" id="sim1PhoneCard" style="display:none;">
+          <div class="card-header">SIM1 (主号) 快捷号码 / 备注<span class="msg-chip sim1" style="margin-left:auto;">SIM1 主号</span></div>
+          <div class="card-body">
+            <div class="form-group">
+              <label class="form-label" for="sim1PhoneIn">SIM1 本机号码或备注名</label>
+              <input class="form-input" type="text" id="sim1PhoneIn" placeholder="留空自动读取(如 +639524082982)，或填主号备注">
+              <p class="form-hint">支持 AT+CNUM 自动读号的卡留空即可自动显示；也可独立保存覆盖显示。</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-block" onclick="saveSim1Phone()">保存 SIM1 号码/备注</button>
+            <div class="result-box" id="sim1PhoneRes"></div>
+          </div>
+        </div>
         <form action="/save" method="POST" id="simFormEl" style="display:none">
         <input type="hidden" name="simForm" value="1">
         <div class="card">
           <div class="card-header">蜂窝数据设置 (SIM2 · 副号)<span class="msg-chip sim2" style="margin-left:auto;">SIM2 副号</span></div>
           <div class="card-body">
             <div class="form-group"><label class="switch-row"><span class="switch-text">允许蜂窝数据（流量）</span><input type="checkbox" class="switch-input" name="dataEnabled" %DATA_CHECKED%><span class="switch-slider"></span></label>
-              <p class="form-hint" style="color:var(--error);font-weight:600">注意：开启会产生蜂窝流量；部分漫游 SIM、模组与运营商组合在激活数据 PDP 后可能影响短信承载。本机经 WiFi 转发时通常无需开启，建议保持关闭。</p>
+              <p class="form-hint" style="color:var(--error-text);font-weight:600">注意：开启会产生蜂窝流量；本机经 WiFi 转发时通常无需开启，建议保持关闭。</p>
               <p class="form-hint">默认关闭=禁用 PDP，零流量。仅在需要保号 HTTP payload / 蜂窝 IP 时临时开启。</p></div>
             <div class="form-group"><label class="switch-row"><span class="switch-text">允许数据漫游</span><input type="checkbox" class="switch-input" name="roamingEnabled" %ROAMING_CHECKED%><span class="switch-slider"></span></label>
-              <p class="form-hint">同手机“数据漫游”：关闭后设备处于漫游网络(CEREG=5)时不激活蜂窝数据、不跑漫游流量。该开关仅控制数据 PDP，不直接判断短信可用性；漫游短信是否可用由 SIM、模组与运营商网络共同决定。</p></div>
-            <div class="form-group"><label class="form-label">APN</label><input class="form-input" type="text" name="apn" value="%APN%" placeholder="留空=运营商自动（如 cmnet）"></div>
-            <div class="form-group"><label class="form-label">运营商</label>
-              <input class="form-input" type="text" name="operatorPlmn" value="%OPERATOR_PLMN%" placeholder="留空 = 自动注册（推荐）" list="plmnList">
-              <datalist id="plmnList">
-                <option value="46000">中国移动</option>
-                <option value="46001">中国联通</option>
-                <option value="46011">中国电信</option>
-                <option value="46015">中国广电</option>
-                <option value="310260">T-Mobile US（国外示例）</option>
-                <option value="23410">O2 UK（国外示例）</option>
-              </datalist>
-              <p class="form-hint">从列表选运营商或手动填 PLMN(MCC+MNC，国外同理)。仅能选 SIM 可接入的网络，锁定不可达会失网；不确定留空自动。</p></div>
+              <p class="form-hint">关闭后处于漫游网络(CEREG=5)时不激活蜂窝数据、不跑漫游流量；短信接收不受数据漫游开关限制。</p></div>
             <div class="form-group"><label class="form-label">本机号码（手填）</label>
               <input class="form-input" type="text" name="phoneNumber" value="%PHONE_NUMBER%" placeholder="卡不上报号码时用于概览显示，可留空">
-              <p class="form-hint">多数 eSIM/数据卡不通过 CNUM 上报本机号码，模组读不到时概览会显示这里的手填值。换卡后请更新或清空，否则会一直显示旧号码。</p></div>
+              <p class="form-hint">多数 eSIM/数据卡不通过 CNUM 上报本机号码，模组读不到时概览会显示这里的手填值。</p></div>
+            <details class="config-disclosure" style="margin-top:12px;">
+              <summary>高级蜂窝设置（APN / 运营商 PLMN）</summary>
+              <div class="config-disclosure-body">
+                <div class="form-group"><label class="form-label">APN</label><input class="form-input" type="text" name="apn" value="%APN%" placeholder="留空=运营商自动（如 cmnet）"></div>
+                <div class="form-group"><label class="form-label">运营商</label>
+                  <input class="form-input" type="text" name="operatorPlmn" value="%OPERATOR_PLMN%" placeholder="留空 = 自动注册（推荐）" list="plmnList">
+                  <datalist id="plmnList">
+                    <option value="46000">中国移动</option>
+                    <option value="46001">中国联通</option>
+                    <option value="46011">中国电信</option>
+                    <option value="46015">中国广电</option>
+                    <option value="310260">T-Mobile US（国外示例）</option>
+                    <option value="23410">O2 UK（国外示例）</option>
+                  </datalist>
+                  <p class="form-hint">从列表选运营商或手动填 PLMN(MCC+MNC，国外同理)。不确定请留空自动。</p></div>
+              </div>
+            </details>
           </div>
         </div>
         <div class="card">
@@ -71,8 +101,11 @@
         <button type="submit" class="btn btn-primary btn-block btn-save">保存 SIM2 蜂窝设置</button>
         </form>
         </div>
-        <div class="sim-stack">
-        <div class="card">
+      </div>
+
+      <!-- Tab 2: eSIM 管理 -->
+      <div class="inner-pane" data-inner-group="sim" data-inner-key="esim">
+        <div class="card" style="max-width:860px;">
           <div class="card-header">eSIM 本地管理（双槽支持）<span class="msg-chip" id="esimActiveSlotBadge" style="margin-left:auto;">--</span><span class="schedule-tag" id="esimCount">--</span></div>
           <div class="card-body">
             <div class="form-group">
@@ -122,65 +155,62 @@
             </div>
           </div>
         </div>
-        <div class="card">
-          <div class="card-header">WiFi 接入</div>
-          <div class="card-body">
-            <div class="network-current" id="networkCurrent" role="status">
-              <div><strong id="networkSsid">正在读取连接状态…</strong><p id="networkConnection">--</p></div>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="wifiRestart()">重连</button>
-            </div>
-            <details class="config-disclosure" id="wifiConnectDetails">
-              <summary>连接 WiFi 网络</summary>
-              <div class="config-disclosure-body">
-                <div class="form-group"><label class="form-label" for="wifiScanSel">附近网络</label><div class="at-bar"><select class="form-select" id="wifiScanSel" onchange="wifiPick()"><option value="">点“扫描”获取周边 WiFi</option></select><button type="button" class="btn btn-secondary" onclick="wifiScan()">扫描</button></div></div>
-                <div class="form-group"><label class="form-label" for="wifiSsidIn">WiFi 名称 (SSID)</label><input class="form-input" type="text" id="wifiSsidIn" maxlength="32" placeholder="从上方选择或手动输入"></div>
-                <div class="form-group"><label class="form-label" for="wifiPassIn">WiFi 密码</label><input class="form-input" type="password" id="wifiPassIn" maxlength="64" placeholder="开放网络留空"></div>
-                <button type="button" class="btn btn-primary btn-block" onclick="wifiSave()">保存并重启接入</button>
-                <p class="form-hint">设备将重启接入新网络，并保存到历史列表。若连接失败，会自动开启配网热点。</p>
-                <div class="result-box" id="wifiCfgResult" role="status" aria-live="polite"></div>
+      </div>
+
+      <!-- Tab 3: WiFi -->
+      <div class="inner-pane" data-inner-group="sim" data-inner-key="wifi">
+        <div class="card-grid">
+          <div class="card">
+            <div class="card-header">WiFi 接入</div>
+            <div class="card-body">
+              <div class="network-current" id="networkCurrent" role="status">
+                <div><strong id="networkSsid">正在读取连接状态…</strong><p id="networkConnection">--</p></div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="wifiRestart()">重连</button>
               </div>
-            </details>
-            <div class="result-box" id="wifiResult" role="status" aria-live="polite"></div>
-          </div>
-        </div>
-        <form action="/save" method="POST">
-        <input type="hidden" name="wifiListForm" value="1">
-        <div class="card">
-          <div class="card-header">已保存的 WiFi<button type="button" class="btn btn-secondary btn-sm" style="margin-left:auto;" onclick="wifiScan()">扫描</button></div>
-          <div class="card-body">
-            <div class="form-group"><label class="form-label">WiFi 发射功率</label><select class="form-select" name="wifiTxPowerQuarterDbm">%WIFI_TX_POWER_OPTIONS%</select><p class="form-hint">ESP32-C3 SuperMini 等紧凑板载天线建议保持 8.5 dBm；更高功率只适合射频和天线质量可靠的硬件，20 dBm 可能导致认证不稳定。</p></div>
-            %WIFI_NETWORKS%
-            <p class="form-hint">最多保存 5 组，重连时自动选择在场且信号最好的网络。点击网络展开编辑，密码留空保留原密码；添加、删除后需保存。保存不打断当前连接。</p>
-            <button type="submit" class="btn btn-primary btn-block" style="margin-top:4px;">保存 WiFi 列表</button>
-          </div>
-        </div>
-        </form>
-        <div class="card" id="sim1PhoneCard" style="display:none;margin-top:14px;">
-          <div class="card-header">SIM1 (主号) 本机号码 / 备注<span class="msg-chip sim1" style="margin-left:auto;">SIM1 主号</span></div>
-          <div class="card-body">
-            <div class="form-group">
-              <label class="form-label" for="sim1PhoneIn">SIM1 本机号码或备注名</label>
-              <input class="form-input" type="text" id="sim1PhoneIn" placeholder="留空自动读取(如 +639524082982)，或填主号备注">
-              <p class="form-hint">支持 AT+CNUM 自动读号的卡（如 BeeSIM）留空即可自动显示；也可手动覆盖显示在概览页与短信转发标签中。</p>
+              <details class="config-disclosure" id="wifiConnectDetails">
+                <summary>连接 WiFi 网络</summary>
+                <div class="config-disclosure-body">
+                  <div class="form-group"><label class="form-label" for="wifiScanSel">附近网络</label><div class="at-bar"><select class="form-select" id="wifiScanSel" onchange="wifiPick()"><option value="">点“扫描”获取周边 WiFi</option></select><button type="button" class="btn btn-secondary" onclick="wifiScan()">扫描</button></div></div>
+                  <div class="form-group"><label class="form-label" for="wifiSsidIn">WiFi 名称 (SSID)</label><input class="form-input" type="text" id="wifiSsidIn" maxlength="32" placeholder="从上方选择或手动输入"></div>
+                  <div class="form-group"><label class="form-label" for="wifiPassIn">WiFi 密码</label><input class="form-input" type="password" id="wifiPassIn" maxlength="64" placeholder="开放网络留空"></div>
+                  <button type="button" class="btn btn-primary btn-block" onclick="wifiSave()">保存并重启接入</button>
+                  <p class="form-hint">设备将重启接入新网络，并保存到历史列表。若连接失败，会自动开启配网热点。</p>
+                  <div class="result-box" id="wifiCfgResult" role="status" aria-live="polite"></div>
+                </div>
+              </details>
+              <div class="result-box" id="wifiResult" role="status" aria-live="polite"></div>
             </div>
-            <button type="button" class="btn btn-primary btn-block" onclick="saveSim1Phone()">保存 SIM1 号码/备注</button>
-            <div class="result-box" id="sim1PhoneRes"></div>
           </div>
+          <form action="/save" method="POST">
+          <input type="hidden" name="wifiListForm" value="1">
+          <div class="card">
+            <div class="card-header">已保存的 WiFi<button type="button" class="btn btn-secondary btn-sm" style="margin-left:auto;" onclick="wifiScan()">扫描</button></div>
+            <div class="card-body">
+              <div class="form-group"><label class="form-label">WiFi 发射功率</label><select class="form-select" name="wifiTxPowerQuarterDbm">%WIFI_TX_POWER_OPTIONS%</select><p class="form-hint">ESP32-C3 SuperMini 等紧凑板载天线建议保持 8.5 dBm。</p></div>
+              %WIFI_NETWORKS%
+              <p class="form-hint">最多保存 5 组，重连时自动选择在场且信号最好的网络。保存不打断当前连接。</p>
+              <button type="submit" class="btn btn-primary btn-block card-form-submit">保存 WiFi 列表</button>
+            </div>
+          </div>
+          </form>
         </div>
-        <div class="card" style="margin-top:14px;">
+      </div>
+
+      <!-- Tab 4: 呼叫转移 -->
+      <div class="inner-pane" data-inner-group="sim" data-inner-key="call">
+        <div class="card" style="max-width:640px;">
           <div class="card-header">运营商呼叫转移（VoLTE 直接转接手机通话）</div>
           <div class="card-body">
             <div class="form-group"><label class="form-label">卡槽</label><select class="form-select" id="cfSlot"><option value="sim1">SIM1 (主号 · 下方卡槽)</option><option value="sim2">SIM2 (副号 · 上方卡槽)</option></select></div>
             <div class="form-group"><label class="form-label">转移条件</label><select class="form-select" id="cfReason"><option value="0">无条件转移（全部来电直接转）</option><option value="2">无应答转移</option><option value="3">不可及/无信号转移</option></select></div>
             <div class="form-group"><label class="form-label">转接目标手机号</label><input class="form-input" type="text" id="cfNum" placeholder="例如 13800138000"></div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <div class="btn-row btn-row-compact">
               <button type="button" class="btn btn-primary" onclick="doCallFwd('set')">开启呼转</button>
               <button type="button" class="btn btn-danger" onclick="doCallFwd('clear')">关闭呼转</button>
               <button type="button" class="btn btn-secondary" onclick="doCallFwd('query')">查询状态</button>
             </div>
             <div class="result-box" id="cfRes" style="margin-top:8px;"></div>
           </div>
-        </div>
         </div>
       </div>
     </div>

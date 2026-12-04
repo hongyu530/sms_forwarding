@@ -1,31 +1,127 @@
 <div class="panel" id="panel-settings" role="region" aria-label="系统设置">
-      <div class="compact-layout settings-layout">
-        <div class="compact-stack">
-        <form action="/save" method="POST" id="mainForm">
-        <input type="hidden" name="accountForm" value="1">
-        <div class="card">
-          <div class="card-header">管理账号</div>
-          <div class="card-body">
-            <div class="form-warning">首次使用请立即修改默认密码！默认：admin / admin123</div>
-            <div class="form-group"><label class="form-label">管理账号</label><input class="form-input" type="text" name="webUser" value="%WEB_USER%" placeholder="admin"></div>
-            <div class="form-group"><label class="form-label">管理密码</label><input class="form-input" type="password" name="webPass" value="%WEB_PASS%" placeholder="留空不修改密码"></div>
-            <button type="submit" class="btn btn-primary btn-block" style="margin-top:4px;">保存账号</button>
+      <div class="inner-tabs" role="tablist" aria-label="系统设置分类">
+        <button type="button" class="inner-tab active" role="tab" aria-selected="true" onclick="switchInnerTab('set','maint',this)">设备维护与升级</button>
+        <button type="button" class="inner-tab" role="tab" aria-selected="false" onclick="switchInnerTab('set','basic',this)">基础设置</button>
+        <button type="button" class="inner-tab" role="tab" aria-selected="false" onclick="switchInnerTab('set','diag',this)">连通性测试</button>
+      </div>
+
+      <!-- Tab 1: 设备维护与升级 -->
+      <div class="inner-pane active" data-inner-group="set" data-inner-key="maint">
+        <div class="card-grid">
+          <div class="compact-stack">
+            <div class="card">
+              <div class="card-header">设备维护</div>
+              <div class="card-body">
+                <div class="btn-row btn-row-compact"><button type="button" class="btn btn-secondary" onclick="sysReboot()">重启设备</button><button type="button" class="btn btn-danger" onclick="sysFactory()">恢复出厂</button></div>
+                <p class="form-hint">恢复出厂将清空包括 WiFi 凭据在内的全部已保存配置并重启。</p>
+                <div class="result-box" id="sysResult" role="status" aria-live="polite"></div>
+                <div class="settings-tool-group">
+                  <span class="form-label">4G 模组控制</span>
+                  <div class="seg-control" id="maintSlotTabs" role="tablist" aria-label="维护目标模组">
+                    <button type="button" class="seg-btn active" id="maintSlot1" role="tab" aria-selected="true" onclick="selectMaintSlot(1)"><span class="msg-chip sim1">SIM1</span> 主号</button>
+                    <button type="button" class="seg-btn" id="maintSlot2" role="tab" aria-selected="false" onclick="selectMaintSlot(2)"><span class="msg-chip sim2">SIM2</span> 副号</button>
+                  </div>
+                  <div class="btn-row btn-row-compact">
+                    <button type="button" class="btn btn-secondary" id="maintRebootBtn" onclick="modemAction(maintSlot,'hardreset')">重启模组</button>
+                    <button type="button" class="btn btn-secondary" id="flightBtn" onclick="toggleFlightMode(maintSlot)">切换飞行模式</button>
+                    <button type="button" class="btn btn-secondary" id="flightQueryBtn" onclick="queryFlightMode(maintSlot)">查飞行状态</button>
+                  </div>
+                  <div class="result-box" id="maintModemResult" role="status" aria-live="polite"></div>
+                  <details class="task-help"><summary>操作说明</summary><p class="form-hint">重启模组为后台排队执行（约 15 秒，不重启 ESP32）：AT 正常时发送 AT+CFUN=1,1，AT 无响应时尝试通过 PWR_ON/OFF 引脚脉冲拉起。飞行模式在模组或设备重启后会恢复全功能射频。</p></details>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="compact-stack">
+            <div class="card">
+              <div class="card-header">固件升级 (OTA)</div>
+              <div class="card-body">
+                <input class="form-input" type="file" id="otaFile" accept=".bin">
+                <input class="form-input" type="text" id="otaSha256" placeholder="可选：固件 SHA-256（64 位十六进制）" style="margin-top:8px;">
+                <div class="btn-row btn-row-compact" style="margin-top:10px;"><button class="btn btn-primary btn-sm" onclick="doOta()">上传并升级</button></div>
+                <p class="form-hint">上传编译生成的 .bin 固件；升级中请勿断电，约需 30-60 秒。</p>
+                <div class="result-box" id="otaResult" role="status" aria-live="polite"></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">配置备份 / 恢复</div>
+              <div class="card-body">
+                <div class="btn-row btn-row-compact"><button class="btn btn-secondary" onclick="doExport()">导出配置（脱敏）</button><button class="btn btn-secondary" onclick="doExportFull()">完整导出</button></div>
+                <p class="form-hint">默认导出隐藏凭据；完整导出含 WiFi、账号与推送密钥，请妥善保管。</p>
+                <details class="config-disclosure settings-import">
+                  <summary>导入配置备份</summary>
+                  <label class="form-label" for="importBox">备份内容</label>
+                  <textarea class="form-textarea" id="importBox" rows="4" placeholder="粘贴备份内容到此处..."></textarea>
+                  <div class="btn-row btn-row-compact" style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="doImport()">导入配置</button></div>
+                  <div class="result-box" id="importResult" role="status" aria-live="polite"></div>
+                </details>
+              </div>
+            </div>
           </div>
         </div>
-        </form>
-        <form action="/save" method="POST">
-        <input type="hidden" name="ledForm" value="1">
-        <div class="card">
-          <div class="card-header">NET 指示灯</div>
-          <div class="card-body">
-            <label class="switch-row"><span class="switch-text">启用模组 NET 指示灯</span><input type="checkbox" class="switch-input" name="netLedEnabled" %NETLED_CHECKED% onchange="netLedTemp(this.checked)"><span class="switch-slider"></span></label>
-            <p class="form-hint">拨动开关即时生效（临时下发，不写配置）；点“保存”才永久保存，设备重启 / 模组重新初始化后按保存值恢复</p>
-            <button type="submit" class="btn btn-primary btn-block" style="margin-top:4px;">保存指示灯设置</button>
+      </div>
+
+      <!-- Tab 2: 基础设置 -->
+      <div class="inner-pane" data-inner-group="set" data-inner-key="basic">
+        <div class="card-grid">
+          <div class="compact-stack">
+            <form action="/save" method="POST" id="mainForm">
+            <input type="hidden" name="accountForm" value="1">
+            <div class="card">
+              <div class="card-header">管理账号</div>
+              <div class="card-body">
+                <div class="form-warning">首次使用请立即修改默认密码！默认：admin / admin123</div>
+                <div class="form-group"><label class="form-label">管理账号</label><input class="form-input" type="text" name="webUser" value="%WEB_USER%" placeholder="admin"></div>
+                <div class="form-group"><label class="form-label">管理密码</label><input class="form-input" type="password" name="webPass" value="%WEB_PASS%" placeholder="留空不修改密码"></div>
+                <button type="submit" class="btn btn-primary btn-block card-form-submit">保存账号</button>
+              </div>
+            </div>
+            </form>
+            <form action="/save" method="POST">
+            <input type="hidden" name="ledForm" value="1">
+            <div class="card">
+              <div class="card-header">NET 指示灯</div>
+              <div class="card-body">
+                <label class="switch-row"><span class="switch-text">启用模组 NET 指示灯</span><input type="checkbox" class="switch-input" name="netLedEnabled" %NETLED_CHECKED% onchange="netLedTemp(this.checked)"><span class="switch-slider"></span></label>
+                <p class="form-hint">拨动开关即时生效；点“保存”后设备重启按保存值恢复。</p>
+                <button type="submit" class="btn btn-primary btn-block card-form-submit">保存指示灯设置</button>
+              </div>
+            </div>
+            </form>
+          </div>
+          <div class="compact-stack">
+            <form action="/save" method="POST">
+            <input type="hidden" name="tzForm" value="1">
+            <div class="card">
+              <div class="card-header">设备时间</div>
+              <div class="card-body">
+                <div class="form-group"><label class="form-label">时区</label><select class="form-select" name="tzOffsetMin">%TZ_OPTIONS%</select></div>
+                <div class="form-group"><label class="form-label">NTP 服务器</label><input class="form-input" type="text" name="ntpServer" value="%NTP%" placeholder="ntp.aliyun.com"></div>
+                <p class="form-hint">保号倒计时依赖对时，修改 NTP 需重启生效。</p>
+                <div class="btn-row btn-row-compact" style="margin-top:10px;"><button type="submit" class="btn btn-primary">保存时间</button><button type="button" class="btn btn-secondary" id="ntpBtn" onclick="ntpSync()">立即校时</button></div>
+                <div class="result-box" id="ntpResult" role="status" aria-live="polite"></div>
+              </div>
+            </div>
+            </form>
+            <form action="/save" method="POST">
+            <input type="hidden" name="mdnsForm" value="1">
+            <div class="card">
+              <div class="card-header">局域网域名 (mDNS)</div>
+              <div class="card-body">
+                <div class="form-group"><label class="form-label">主机名</label><input class="form-input" type="text" name="mdnsHost" value="%MDNS_HOST%" placeholder="sms" maxlength="32"></div>
+                <p class="form-hint">通过 http://主机名.local 访问设备，保存后约 1 秒生效，无需重启。</p>
+                <button type="submit" class="btn btn-primary btn-block card-form-submit">保存主机名</button>
+              </div>
+            </div>
+            </form>
           </div>
         </div>
-        </form>
-        <div class="card">
-          <div class="card-header">网络测试</div>
+      </div>
+
+      <!-- Tab 3: 连通性测试 -->
+      <div class="inner-pane" data-inner-group="set" data-inner-key="diag">
+        <div class="card" style="max-width:680px;">
+          <div class="card-header">蜂窝网络测试</div>
           <div class="card-body">
             <label class="form-label" for="pingUrl">蜂窝 HTTP payload</label>
             <div class="at-bar"><input class="form-input" type="url" id="pingUrl" placeholder="https://gg.incrafttime.top/api/payload?size=64342"><button type="button" class="btn btn-secondary btn-sm" id="pingBtn" onclick="doPing()">下载 payload</button></div>
@@ -36,83 +132,6 @@
             <p class="form-hint">用于查余额或保号，结果依运营商而定。</p>
             <div class="result-box" id="ussdResult" role="status" aria-live="polite"></div>
           </div>
-        </div>
-        </div>
-        <div class="compact-stack">
-        <form action="/save" method="POST">
-        <input type="hidden" name="tzForm" value="1">
-        <div class="card">
-          <div class="card-header">设备时间</div>
-          <div class="card-body">
-            <div class="form-group"><label class="form-label">时区</label><select class="form-select" name="tzOffsetMin">%TZ_OPTIONS%</select></div>
-            <div class="form-group"><label class="form-label">NTP 服务器</label><input class="form-input" type="text" name="ntpServer" value="%NTP%" placeholder="ntp.aliyun.com"></div>
-            <p class="form-hint">用于设备对时与本地时间显示；保号倒计时依赖对时，修改 NTP 需重启生效</p>
-            <div class="btn-row"><button type="submit" class="btn btn-primary">保存时间</button><button type="button" class="btn btn-secondary" id="ntpBtn" onclick="ntpSync()">立即校时</button></div>
-            <div class="result-box" id="ntpResult" role="status" aria-live="polite"></div>
-          </div>
-        </div>
-        </form>
-        <form action="/save" method="POST">
-        <input type="hidden" name="mdnsForm" value="1">
-        <div class="card">
-          <div class="card-header">局域网域名 (mDNS)</div>
-          <div class="card-body">
-            <div class="form-group"><label class="form-label">主机名</label><input class="form-input" type="text" name="mdnsHost" value="%MDNS_HOST%" placeholder="sms" maxlength="32"></div>
-            <p class="form-hint">通过 http://主机名.local 访问设备；多台设备请设置不同主机名，避免互相顶替。仅限小写字母、数字和连字符，保存后约 1 秒生效，无需重启</p>
-            <button type="submit" class="btn btn-primary btn-block" style="margin-top:4px;">保存主机名</button>
-          </div>
-        </div>
-        </form>
-
-        <div class="card">
-            <div class="card-header">固件升级 (OTA)</div>
-          <div class="card-body">
-            <input class="form-input" type="file" id="otaFile" accept=".bin">
-            <input class="form-input" type="text" id="otaSha256" placeholder="可选：固件 SHA-256（64 位十六进制）" style="margin-top:8px;">
-            <div class="btn-row" style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="doOta()">上传并升级</button></div>
-            <p class="form-hint">上传编译生成的 .bin 固件；填写 SHA-256 时设备会校验固件内容，不匹配则拒绝启用；升级中请勿断电，约需 30-60 秒</p>
-            <div class="result-box" id="otaResult" role="status" aria-live="polite"></div>
-          </div>
-        </div>
-        </div>
-        <div class="compact-stack">
-        <div class="card">
-          <div class="card-header">设备维护</div>
-          <div class="card-body">
-            <div class="btn-row btn-row-compact"><button type="button" class="btn btn-secondary" onclick="sysReboot()">重启设备</button><button type="button" class="btn btn-danger" onclick="sysFactory()">恢复出厂</button></div>
-            <p class="form-hint">恢复出厂将清空包括 WiFi 凭据在内的全部已保存配置并重启（重启后将开启配网热点，除非固件内置了默认 WiFi）</p>
-            <div class="result-box" id="sysResult" role="status" aria-live="polite"></div>
-            <div class="settings-tool-group">
-              <span class="form-label">4G 模组控制</span>
-              <div class="seg-control" id="maintSlotTabs" role="tablist" aria-label="维护目标模组">
-                <button type="button" class="seg-btn active" id="maintSlot1" role="tab" aria-selected="true" onclick="selectMaintSlot(1)"><span class="msg-chip sim1">SIM1</span> 主号</button>
-                <button type="button" class="seg-btn" id="maintSlot2" role="tab" aria-selected="false" onclick="selectMaintSlot(2)"><span class="msg-chip sim2">SIM2</span> 副号</button>
-              </div>
-              <div class="btn-row btn-row-compact">
-                <button type="button" class="btn btn-secondary" id="maintRebootBtn" onclick="modemAction(maintSlot,'hardreset')">重启模组</button>
-                <button type="button" class="btn btn-secondary" id="flightBtn" onclick="toggleFlightMode(maintSlot)">切换飞行模式</button>
-                <button type="button" class="btn btn-secondary" id="flightQueryBtn" onclick="queryFlightMode(maintSlot)">查飞行状态</button>
-              </div>
-              <div class="result-box" id="maintModemResult" role="status" aria-live="polite"></div>
-              <details class="task-help"><summary>操作说明</summary><p class="form-hint">重启模组为后台排队执行（约 15 秒，不重启 ESP32）：AT 正常时发送 AT+CFUN=1,1，AT 无响应时尝试通过 PWR_ON/OFF 引脚脉冲拉起（不切断常供电源 VBAT）。飞行模式开启后关闭射频、无法收发短信，模组或设备重启后会恢复全功能射频。</p></details>
-            </div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header">配置备份 / 恢复</div>
-          <div class="card-body">
-            <div class="btn-row"><button class="btn btn-secondary" onclick="doExport()">导出配置（脱敏）</button><button class="btn btn-secondary" onclick="doExportFull()">完整导出</button></div>
-            <p class="form-hint">默认导出会隐藏 WiFi、账号、SMTP 和推送密钥；完整导出含凭据，请妥善保管。</p>
-            <details class="config-disclosure settings-import">
-              <summary>导入配置备份</summary>
-              <label class="form-label" for="importBox">备份内容</label>
-              <textarea class="form-textarea" id="importBox" rows="4" placeholder="粘贴备份内容到此处..."></textarea>
-              <div class="btn-row" style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="doImport()">导入配置</button></div>
-              <div class="result-box" id="importResult" role="status" aria-live="polite"></div>
-            </details>
-          </div>
-        </div>
-
         </div>
       </div>
     </div>

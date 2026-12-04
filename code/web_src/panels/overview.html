@@ -1,7 +1,25 @@
 <div class="panel active" id="panel-overview" role="region" aria-label="系统概览">
+      <!-- 最新接收 / 验证码 hero（有验证码时置顶） -->
+      <div class="card" id="otpHeroCard" style="display:none;margin-bottom:14px;border-left:3px solid var(--accent);">
+        <div class="card-header">最新验证码<a class="btn btn-secondary btn-sm" style="margin-left:auto;" onclick="switchPanel('inbox')">打开短信</a></div>
+        <div class="card-body" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:200px;">
+            <div class="mono" id="ohFrom" style="font-weight:600;margin-bottom:4px;"></div>
+            <div id="ohText" style="font-size:var(--fs-sub);color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
+            <div class="mono" id="ohWhen" style="font-size:var(--fs-micro);color:var(--faint);margin-top:6px;"></div>
+          </div>
+          <div class="otpcode" id="ohCode"></div>
+        </div>
+      </div>
+      <!-- KPI 指标条 -->
+      <div class="stat-row">
+        <div class="stat"><div class="k">蜂窝数据</div><div class="v" id="ovData">--</div><div class="s" id="ovDataSub">--</div></div>
+        <div class="stat"><div class="k">累计处理</div><div class="v" id="ovSms">--</div><div class="s" id="ovLastSms">--</div></div>
+        <div class="stat"><div class="k">收件箱</div><div class="v" id="ovInbox">--</div><div class="s">本地留存</div></div>
+      </div>
       <!-- 信号量表(分组独立展示：SIM1 主号 / SIM2 副号 / WiFi) -->
       <div class="card sig-card" style="margin-bottom:14px">
-          <div class="card-header"><span>信号监控</span><span class="sig-head-actions"><span id="ovRefresh" style="color:var(--faint);font-size:10.5px;font-family:var(--mono);font-weight:400;">设备 --</span><button type="button" class="btn btn-secondary btn-sm" id="modemRefreshButton" onclick="refreshModemInfo(this)">刷新模组信息</button></span></div>
+        <div class="card-header"><span>信号监控</span><span class="sig-head-actions"><span id="ovRefresh" style="color:var(--faint);font-size:var(--fs-micro);font-family:var(--mono);font-weight:400;">设备 --</span><button type="button" class="btn btn-secondary btn-sm" id="modemRefreshButton" onclick="refreshModemInfo(this)">刷新模组信息</button></span></div>
         <div class="card-body">
           <div id="modemSampleResult" class="help-text" role="status" aria-live="polite"></div>
           <div class="sig-groups">
@@ -30,28 +48,9 @@
           </div>
         </div>
       </div>
-      <!-- KPI 指标条 -->
-      <div class="stat-row">
-        <div class="stat"><div class="k">蜂窝数据</div><div class="v" id="ovData">--</div><div class="s" id="ovDataSub">--</div></div>
-        <div class="stat"><div class="k">累计处理</div><div class="v" id="ovSms">--</div><div class="s" id="ovLastSms">--</div></div>
-        <div class="stat"><div class="k">收件箱</div><div class="v" id="ovInbox">--</div><div class="s">本地留存</div></div>
-      </div>
-      <!-- 最新接收 / 验证码 hero -->
-      <div class="card" id="otpHeroCard" style="display:none;margin-bottom:14px;border-left:2px solid var(--amber);">
-        <div class="card-header">最新接收　验证码<a class="btn btn-secondary btn-sm" style="margin-left:auto;" onclick="switchPanel('inbox')">打开收件箱</a></div>
-        <div class="card-body" style="display:flex;align-items:center;gap:16px;">
-          <div style="flex:1;min-width:0;">
-            <div class="mono" id="ohFrom" style="font-weight:600;margin-bottom:4px;"></div>
-            <div id="ohText" style="font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
-            <div class="mono" id="ohWhen" style="font-size:10.5px;color:var(--faint);margin-top:6px;"></div>
-          </div>
-          <div class="otpcode" id="ohCode"></div>
-        </div>
-      </div>
-      <!-- 详情：两列流动布局。左列首位=双卡信息(SIM1 -> SIM2) -> 转发与系统 -->
-      <div class="card-grid">
-      <div>
-        <div class="card" id="m2Card" style="display:none;margin-bottom:14px;">
+      <!-- 双卡状态卡片并排 -->
+      <div class="card-grid" style="margin-bottom:14px;">
+        <div class="card" id="m2Card" style="display:none;">
           <div class="card-header">SIM1 卡信息 (主号 · 下方卡槽)<span class="msg-chip sim1" style="margin-left:auto;">SIM1 主号</span></div>
           <div class="card-body">
             <table class="info-table">
@@ -67,7 +66,7 @@
             </table>
           </div>
         </div>
-        <div class="card" style="margin-bottom:14px;">
+        <div class="card">
           <div class="card-header">SIM2 卡信息 (副号 · 上方卡槽)<span class="msg-chip sim2" style="margin-left:auto;">SIM2 副号</span></div>
           <div class="card-body">
             <table class="info-table">
@@ -82,54 +81,48 @@
             </table>
           </div>
         </div>
-        <div class="card">
-          <div class="card-header">转发与系统</div>
-          <div class="card-body">
-            <table class="info-table">
-              <tr><td>待转发 / 推送队列 / 待发短信 / 邮件队列</td><td id="tQueue">--</td></tr>
-              <tr><td>运行时长</td><td id="dvUptime">--</td></tr>
-              <tr><td>复位原因</td><td id="tReset">--</td></tr>
-              <tr><td>时间同步</td><td id="tTime">--</td></tr>
-              <tr><td>邮件通知</td><td id="cfgEmail">--</td></tr>
-              <tr><td>推送通道</td><td id="cfgPush">--</td></tr>
-              <tr><td>管理员号码</td><td id="cfgAdmin">--</td></tr>
-            </table>
+      </div>
+      <!-- 低频硬件、WiFi 与系统详情折叠披露 -->
+      <details class="card detail-disclosure">
+        <summary class="card-header"><span>硬件、WiFi 与系统详情（固件 / 内存 / 温度 / 队列）</span><span class="disclosure-hint"></span></summary>
+        <div class="card-body">
+          <div class="card-grid">
+            <div>
+              <div class="form-label" style="margin-bottom:8px;">转发与系统</div>
+              <table class="info-table">
+                <tr><td>待转发 / 推送队列 / 待发短信 / 邮件队列</td><td id="tQueue">--</td></tr>
+                <tr><td>运行时长</td><td id="dvUptime">--</td></tr>
+                <tr><td>复位原因</td><td id="tReset">--</td></tr>
+                <tr><td>时间同步</td><td id="tTime">--</td></tr>
+                <tr><td>邮件通知</td><td id="cfgEmail">--</td></tr>
+                <tr><td>推送通道</td><td id="cfgPush">--</td></tr>
+                <tr><td>管理员号码</td><td id="cfgAdmin">--</td></tr>
+              </table>
+              <div class="form-label" style="margin:16px 0 8px;">设备 / 固件信息</div>
+              <table class="info-table">
+                <tr><td>制造商</td><td id="dvMfr">--</td></tr>
+                <tr><td>模组型号</td><td id="dvModel">--</td></tr>
+                <tr><td>模组固件</td><td id="dvFw">--</td></tr>
+                <tr><td>主控固件</td><td id="dvEspVer">--</td></tr>
+                <tr><td>空闲堆</td><td id="dvHeap">--</td></tr>
+                <tr><td>最大可分配块</td><td id="tMaxBlock">--</td></tr>
+                <tr><td id="dvTempLabel">芯片温度（片内）</td><td id="dvTemp">--</td></tr>
+              </table>
+            </div>
+            <div>
+              <div class="form-label" style="margin-bottom:8px;">WiFi 详细信息</div>
+              <table class="info-table">
+                <tr><td>当前 SSID</td><td id="wfSsid">--</td></tr>
+                <tr><td>IP 地址</td><td id="wfIp">--</td></tr>
+                <tr><td>网关</td><td id="wfGw">--</td></tr>
+                <tr><td>子网掩码</td><td id="wfMask">--</td></tr>
+                <tr><td>DNS 服务器</td><td id="wfDns">--</td></tr>
+                <tr><td>MAC 地址</td><td id="wfMac">--</td></tr>
+                <tr><td>路由器 BSSID</td><td id="wfBssid">--</td></tr>
+                <tr><td>WiFi 信道</td><td id="wfChan">--</td></tr>
+              </table>
+            </div>
           </div>
         </div>
-      </div>
-      <div>
-        <div class="card">
-          <div class="card-header">设备 / 固件信息</div>
-          <div class="card-body">
-            <table class="info-table">
-              <tr><td>制造商</td><td id="dvMfr">--</td></tr>
-              <tr><td>模组型号</td><td id="dvModel">--</td></tr>
-              <tr><td>模组固件</td><td id="dvFw">--</td></tr>
-              <tr><td>主控固件</td><td id="dvEspVer">--</td></tr>
-              <tr><td>空闲堆</td><td id="dvHeap">--</td></tr>
-              <tr><td>最大可分配块</td><td id="tMaxBlock">--</td></tr>
-              <tr><td id="dvTempLabel">芯片温度（片内）</td><td id="dvTemp">--</td></tr>
-            </table>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header">WiFi 详细信息</div>
-          <div class="card-body">
-            <table class="info-table">
-              <tr><td>当前 SSID</td><td id="wfSsid">--</td></tr>
-              <tr><td>IP 地址</td><td id="wfIp">--</td></tr>
-              <tr><td>网关</td><td id="wfGw">--</td></tr>
-              <tr><td>子网掩码</td><td id="wfMask">--</td></tr>
-              <tr><td>DNS 服务器</td><td id="wfDns">--</td></tr>
-              <tr><td>MAC 地址</td><td id="wfMac">--</td></tr>
-              <tr><td>路由器 BSSID</td><td id="wfBssid">--</td></tr>
-              <tr><td>WiFi 信道</td><td id="wfChan">--</td></tr>
-            </table>
-          </div>
-        </div>
-      </div>
-      </div>
-
+      </details>
     </div>
-
-    <!-- ===== SIM / 网络设置 ===== -->

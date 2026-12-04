@@ -800,23 +800,26 @@
     }
 
     // ---- Flight Mode ----
-    function queryFlightMode(){
-      var r=document.getElementById('flightResult');
+    function queryFlightMode(slot){
+      slot=(slot===1)?1:2;
+      var r=document.getElementById('flightResult'+slot)||document.getElementById('flightResult');
       setResult(r, 'result-box result-loading', '查询中...');
-      fetch('/flight?action=query',{cache:'no-store'}).then(jsonOrThrow).then(function(d){
+      fetch('/flight?action=query&slot='+slot,{cache:'no-store'}).then(jsonOrThrow).then(function(d){
         if(d.success){setResult(r, 'result-box result-info', d.message);}
         else{setResult(r, 'result-box result-error', '查询失败: '+d.message);}
       }).catch(function(e){setResult(r, 'result-box result-error', '请求失败: '+e);});
     }
-    function toggleFlightMode(){
-      if(!confirm('确定要切换飞行模式吗？'))return;
-      var b=document.getElementById('flightBtn'),r=document.getElementById('flightResult');
-      b.disabled=true;setResult(r, 'result-box result-loading', '切换中...');
-      csrfFetch('/flight?action=toggle',{method:'POST',cache:'no-store'}).then(jsonOrThrow).then(function(d){
-        b.disabled=false;
+    function toggleFlightMode(slot){
+      slot=(slot===1)?1:2;
+      if(!confirm('确定要切换 SIM'+slot+' 飞行模式吗？'))return;
+      var b=document.getElementById('flightBtn'+slot)||document.getElementById('flightBtn');
+      var r=document.getElementById('flightResult'+slot)||document.getElementById('flightResult');
+      if(b)b.disabled=true;setResult(r, 'result-box result-loading', '切换中...');
+      csrfFetch('/flight?action=toggle&slot='+slot,{method:'POST',cache:'no-store'}).then(jsonOrThrow).then(function(d){
+        if(b)b.disabled=false;
         if(d.success){setResult(r, 'result-box result-success', d.message);}
         else{setResult(r, 'result-box result-error', '切换失败: '+d.message);}
-      }).catch(function(e){b.disabled=false;setResult(r, 'result-box result-error', '请求失败: '+e);});
+      }).catch(function(e){if(b)b.disabled=false;setResult(r, 'result-box result-error', '请求失败: '+e);});
     }
 
     // ---- NTP 立即校时 ----
@@ -831,24 +834,22 @@
     }
 
     // ---- Modem Control ----
-    function modemAction(action){
+    function modemAction(slotOrAction, maybeAction){
+      var slot=(typeof slotOrAction==='number')?slotOrAction:2;
+      var action=(typeof slotOrAction==='number')?maybeAction:slotOrAction;
       var names={'restart':'软重启','hardreset':'硬重启'};
       var name=names[action]||action;
-      var resultEl=document.getElementById('modemRstResult');   // 仅 restart/hardreset 调用本函数
+      var resultEl=document.getElementById('modemRstResult'+slot)||document.getElementById('modemRstResult');
       if(action==='hardreset'){
-        if(!confirm('硬重启将断电重启模组，确定继续？'))return;
-        setResult(resultEl, 'result-box result-loading', '硬重启中（约10秒）...');
-        csrfFetch('/modem?action=hardreset',{method:'POST',cache:'no-store'}).then(jsonOrThrow).then(function(d){
-          setResult(resultEl, 'result-box result-success', d.message+' — 稍后请手动查询信号确认恢复');
-        }).catch(function(e){setResult(resultEl, 'result-box result-error', '请求失败: '+e);});
-        return;
+        if(!confirm('硬重启将重新初始化 SIM'+slot+' 模组（AT 无响应时触发按键脉冲拉起），确定继续？'))return;
       }
-      setResult(resultEl, 'result-box result-loading', name+'中...');
-      csrfFetch('/modem?action='+action,{method:'POST',cache:'no-store'}).then(jsonOrThrow).then(function(d){
+      setResult(resultEl, 'result-box result-loading', 'SIM'+slot+' '+name+'请求提交中...');
+      csrfFetch('/modem?action='+action+'&slot='+slot,{method:'POST',cache:'no-store'}).then(jsonOrThrow).then(function(d){
         if(d.success){
-          setResult(resultEl, 'result-box result-success', name+'成功: '+d.message);
+          setResult(resultEl, 'result-box result-info', d.message);
+        }else{
+          setResult(resultEl, 'result-box result-error', name+'失败: '+(d.message||'未知错误'));
         }
-        else{setResult(resultEl, 'result-box result-error', name+'失败: '+d.message);}
       }).catch(function(e){setResult(resultEl, 'result-box result-error', '请求失败: '+e);});
     }
 
@@ -1995,13 +1996,23 @@
     }
 
     // ---- System maintenance ----
-    function sysReboot() {
-      if (!confirm('确定重启设备？约 15 秒后恢复。')) return;
+    function sysReboot(force) {
+      if (!force && !confirm('确定重启设备？约 15 秒后恢复。')) return;
       var r = document.getElementById('sysResult');
-      setResult(r, 'result-box result-loading', '正在重启...');
-      csrfFetch('/reboot', {method:'POST', cache:'no-store'}).then(jsonOrThrow).then(function(d){
-        setResult(r, 'result-box result-success', d.message);
-      }).catch(function(){ setResult(r, 'result-box result-info', '设备正在重启，请稍后刷新页面'); });
+      setResult(r, 'result-box result-loading', '正在提交重启请求...');
+      var url = force ? '/reboot?force=1' : '/reboot';
+      csrfFetch(url, {method:'POST', cache:'no-store'}).then(jsonOrThrow).then(function(d){
+        if (d.success) {
+          setResult(r, 'result-box result-success', d.message || '设备即将重启，请稍后刷新页面');
+        } else if (d.busy) {
+          setResult(r, 'result-box result-info', d.message || '当前有后台任务正在执行');
+          if (confirm(d.message || '当前有任务正在执行，是否仍要强制重启？')) {
+            sysReboot(true);
+          }
+        } else {
+          setResult(r, 'result-box result-error', '重启失败: ' + (d.message || '未知错误'));
+        }
+      }).catch(function(e){ setResult(r, 'result-box result-error', '请求异常: ' + e); });
     }
     function sysFactory() {
       if (!confirm('确定恢复出厂设置？将清空所有配置并重启，不可撤销！')) return;
@@ -2009,8 +2020,12 @@
       var r = document.getElementById('sysResult');
       setResult(r, 'result-box result-loading', '正在清除配置并重启...');
       csrfFetch('/factory', {method:'POST', cache:'no-store'}).then(jsonOrThrow).then(function(d){
-        setResult(r, 'result-box result-success', d.message);
-      }).catch(function(){ setResult(r, 'result-box result-info', '设备正在重启，请稍后用默认账号登录'); });
+        if (d.success) {
+          setResult(r, 'result-box result-success', d.message || '已清除配置，设备即将重启');
+        } else {
+          setResult(r, 'result-box result-error', '恢复出厂失败: ' + (d.message || '未知错误'));
+        }
+      }).catch(function(e){ setResult(r, 'result-box result-error', '请求异常: ' + e); });
     }
 
     // ---- eSIM 本地管理 ----

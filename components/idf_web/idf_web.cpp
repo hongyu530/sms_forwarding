@@ -976,6 +976,13 @@ static esp_err_t handle_at(httpd_req_t* req)
     return httpd_resp_send(req, body.c_str(), body.size());
 }
 
+static int parse_slot_param(httpd_req_t* req)
+{
+    std::string slot;
+    get_query_param(req, "slot", slot);
+    return (slot == "1") ? 1 : 2;
+}
+
 static esp_err_t handle_flight(httpd_req_t* req)
 {
     if (!check_auth(req)) return ESP_OK;
@@ -983,6 +990,8 @@ static esp_err_t handle_flight(httpd_req_t* req)
     std::string action;
     get_query_param(req, "action", action);
     if (action.empty()) action = "query";
+    int slot = parse_slot_param(req);
+    const char* slot_tag = (slot == 1) ? "SIM1" : "SIM2";
 
     bool change_action = (action == "toggle" || action == "on" || action == "off");
     if (change_action && req->method != HTTP_POST) {
@@ -991,14 +1000,19 @@ static esp_err_t handle_flight(httpd_req_t* req)
     }
 
     WebModemActionGuard modem_action;
-    if (!modem_action.begin(req)) return ESP_OK;
+    if (slot == 2 && !modem_action.begin(req)) return ESP_OK;
+
+    auto send_slot_at = [&](const std::string& cmd, uint32_t timeout_ms, std::string& out) -> esp_err_t {
+        return (slot == 1) ? idf_modem2_send_at(cmd, timeout_ms, out)
+                           : idf_modem_send_at(cmd, timeout_ms, out);
+    };
 
     std::string resp;
     bool success = false;
     std::string message;
     int mode = -1;
 
-    if (idf_modem_send_at("AT+CFUN?", 3000, resp) == ESP_OK) {
+    if (send_slot_at("AT+CFUN?", 3000, resp) == ESP_OK) {
         std::string line = first_line_containing(resp, "+CFUN:");
         success = parse_cfun_mode_line(line, mode);
     }
@@ -1017,23 +1031,24 @@ static esp_err_t handle_flight(httpd_req_t* req)
         char cmd[20];
         snprintf(cmd, sizeof(cmd), "AT+CFUN=%d", target);
         resp.clear();
-        esp_err_t err = idf_modem_send_at(cmd, 8000, resp);
+        esp_err_t err = send_slot_at(cmd, 8000, resp);
         success = (err == ESP_OK);
         if (success) {
             mode = target;
-            idf_logf("网页切换飞行模式：%s", target == 4 ? "开启（射频关闭，暂停收发短信）" : "关闭（恢复全功能）");
+            idf_logf("[%s] 网页切换飞行模式：%s", slot_tag,
+                     target == 4 ? "开启（射频关闭，模组/设备重启后会恢复全功能）" : "关闭（恢复全功能）");
         } else {
             message = resp.empty() ? esp_err_to_name(err) : resp;
         }
     }
 
     if (success) {
-        if (mode == 4) message = "飞行模式（射频关闭）";
-        else if (mode == 1) message = "全功能模式（正常）";
-        else if (mode == 0) message = "最小功能模式";
+        if (mode == 4) message = std::string(slot_tag) + " 飞行模式（射频关闭，重启后会恢复全功能）";
+        else if (mode == 1) message = std::string(slot_tag) + " 全功能模式（正常）";
+        else if (mode == 0) message = std::string(slot_tag) + " 最小功能模式";
         else {
-            char buf[48];
-            snprintf(buf, sizeof(buf), "未知模式 (%d)", mode);
+            char buf[64];
+            snprintf(buf, sizeof(buf), "%s 未知模式 (%d)", slot_tag, mode);
             message = buf;
         }
     } else if (message.empty()) {
@@ -1055,6 +1070,8 @@ static esp_err_t handle_modem_control(httpd_req_t* req)
     if (!ensure_get_or_post(req)) return ESP_OK;
     std::string action;
     get_query_param(req, "action", action);
+    int slot = parse_slot_param(req);
+    const char* slot_tag = (slot == 1) ? "SIM1" : "SIM2";
     bool success = false;
     std::string message;
 
@@ -1065,7 +1082,7 @@ static esp_err_t handle_modem_control(httpd_req_t* req)
         set_json_no_cache(req);
         return httpd_resp_sendstr(req, "{\"success\":false,\"message\":\"该操作需要 POST\"}");
     }
-    if (needs_modem && !modem_action.begin(req)) return ESP_OK;
+    if (slot == 2 && needs_modem && !modem_action.begin(req)) return ESP_OK;
 
     if (action == "sim-puk") {
         esp_err_t err = idf_modem_request_sim_unlock(true);
@@ -1074,15 +1091,18 @@ static esp_err_t handle_modem_control(httpd_req_t* req)
         if (success) idf_log_line("网页已确认执行一次 SIM PUK 解锁");
     } else if (action == "restart" || action == "hardreset") {
         bool hard = action == "hardreset";
-        esp_err_t err = idf_modem_request_reset(hard);
+        esp_err_t err = (slot == 1) ? idf_modem2_request_reset(hard)
+                                    : idf_modem_request_reset(hard);
         success = (err == ESP_OK);
-        if (success) idf_logf("网页触发模组%s重启", hard ? "硬" : "软");
+        if (success) idf_logf("[%s] 网页触发模组%s重启", slot_tag, hard ? "硬" : "软");
         message = success
-            ? (hard ? "正在硬重启模组，请等待约 15 秒后刷新页面" : "正在软重启模组，请等待约 15 秒后刷新页面")
+            ? (std::string(slot_tag) + (hard ? " 硬重启请求已排队" : " 软重启请求已排队") +
+               "，模组将在后台重启并重新注网，请约 15 秒后刷新状态")
             : esp_err_to_name(err);
     } else if (action == "signal") {
         std::string resp;
-        esp_err_t err = idf_modem_send_at("AT+CSQ", 3000, resp);
+        esp_err_t err = (slot == 1) ? idf_modem2_send_at("AT+CSQ", 3000, resp)
+                                    : idf_modem_send_at("AT+CSQ", 3000, resp);
         std::string line = first_line_containing(resp, "+CSQ:");
         int rssi = 99;
         int ber = 99;
@@ -1096,14 +1116,26 @@ static esp_err_t handle_modem_control(httpd_req_t* req)
             message = resp.empty() ? esp_err_to_name(err) : resp;
         }
     } else if (action == "operator") {
-        esp_err_t err = idf_modem_get_operator(message);
-        success = err == ESP_OK && !message.empty();
-        if (!success) message = std::string("无法读取当前驻网运营商: ") + esp_err_to_name(err);
+        if (slot == 1) {
+            IdfModemStatus m1 = idf_modem2_get_status();
+            success = !m1.operatorName.empty();
+            message = success ? m1.operatorName : "SIM1 尚未读取到运营商";
+        } else {
+            esp_err_t err = idf_modem_get_operator(message);
+            success = err == ESP_OK && !message.empty();
+            if (!success) message = std::string("无法读取当前驻网运营商: ") + esp_err_to_name(err);
+        }
     } else if (action == "imei") {
-        std::string imei;
-        esp_err_t err = idf_modem_get_imei(imei);
-        success = err == ESP_OK;
-        message = success ? imei : std::string("无法读取模组 IMEI: ") + esp_err_to_name(err);
+        if (slot == 1) {
+            IdfModemStatus m1 = idf_modem2_get_status();
+            success = !m1.imei.empty();
+            message = success ? m1.imei : "SIM1 尚未读取到 IMEI";
+        } else {
+            std::string imei;
+            esp_err_t err = idf_modem_get_imei(imei);
+            success = err == ESP_OK;
+            message = success ? imei : std::string("无法读取模组 IMEI: ") + esp_err_to_name(err);
+        }
     } else {
         message = "未知操作: " + action;
     }
@@ -1710,8 +1742,9 @@ static esp_err_t handle_import_config(httpd_req_t* req)
 static void restart_task(void*)
 {
     vTaskDelay(pdMS_TO_TICKS(1200));
-    // 计划内重启先给模组断电：保留"重启设备可救活已卡死模组"的原有语义，
+    // 计划内重启同步复位双模组：保留"重启设备可救活已卡死模组"的原有语义，
     // 模组热启动快路径只留给崩溃/看门狗等意外复位
+    idf_modem2_power_off_for_restart();
     idf_modem_power_off_for_restart();
     esp_restart();
 }
@@ -4217,6 +4250,13 @@ static esp_err_t handle_reboot(httpd_req_t* req)
 {
     if (!check_auth(req)) return ESP_OK;
     if (!check_csrf(req)) return ESP_OK;
+    std::string force;
+    get_query_param(req, "force", force);
+    if (force != "1" && !system_idle_for_maintenance()) {
+        set_json_no_cache(req);
+        return httpd_resp_sendstr(req,
+            "{\"success\":false,\"busy\":true,\"message\":\"当前有短信发送/转发或蜂窝任务正在执行，是否仍要强制重启？\"}");
+    }
     idf_log_line("网页触发设备重启");
     set_json_no_cache(req);
     esp_err_t send_err = httpd_resp_sendstr(req, "{\"success\":true,\"message\":\"设备即将重启\"}");

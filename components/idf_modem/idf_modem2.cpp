@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <atomic>
+
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_log.h"
@@ -792,6 +794,43 @@ static void m2_poll_status_locked()
     }
 }
 
+static std::atomic<int> s_m2_reset_request{0};  // 1=软重启(AT+CFUN=1,1), 2=硬重启(无AT时EN脉冲)
+
+static void m2_handle_reset_request_locked(int req)
+{
+    if (xSemaphoreTake(s_m2_status_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+        s_m2_status.phase = "powering";
+        s_m2_status.atReady = false;
+        s_m2_status.modemReady = false;
+        s_m2_status.iccid.clear();
+        s_m2_status.imsi.clear();
+        s_m2_status.operatorName.clear();
+        xSemaphoreGive(s_m2_status_mutex);
+    }
+    s_m2_inited_modem = false;
+    s_m2_settings_applied = false;
+    std::string resp;
+    if (req == 2) {
+        idf_log_line("[SIM1] 执行模组硬重启");
+        if (m2_send_at_locked("AT", 700, resp) == ESP_OK) {
+            m2_send_at_locked("AT+CFUN=1,1", 5000, resp);
+            vTaskDelay(pdMS_TO_TICKS(3000));
+        } else {
+#if CONFIG_SMS_MODEM2_EN_PIN >= 0
+            idf_logf("[SIM1] AT 无响应，发送 2.5s PWR_ON/OFF 开机脉冲 (GPIO%d)", CONFIG_SMS_MODEM2_EN_PIN);
+            gpio_set_level(MODEM2_EN, 1);
+            vTaskDelay(pdMS_TO_TICKS(2500));
+            gpio_set_level(MODEM2_EN, 0);
+            vTaskDelay(pdMS_TO_TICKS(3000));
+#endif
+        }
+    } else {
+        idf_log_line("[SIM1] 执行模组软重启");
+        m2_send_at_locked("AT+CFUN=1,1", 5000, resp);
+        vTaskDelay(pdMS_TO_TICKS(3000));
+    }
+}
+
 static void modem2_task(void* arg)
 {
     (void)arg;
@@ -826,6 +865,11 @@ static void modem2_task(void* arg)
     int64_t last_poll_us = 0;
     while (true) {
         if (s_m2_esim_depth == 0 && xSemaphoreTake(s_m2_at_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+            int rst_req = s_m2_reset_request.exchange(0, std::memory_order_relaxed);
+            if (rst_req != 0) {
+                m2_handle_reset_request_locked(rst_req);
+                last_poll_us = 0;
+            }
             m2_drain_uart_urc();
             int64_t now_us = esp_timer_get_time();
             if (last_poll_us == 0 || (now_us - last_poll_us) >= 15LL * 1000LL * 1000LL) {
@@ -1243,6 +1287,13 @@ void idf_modem2_power_off_for_restart(void)
 #endif
 }
 
+esp_err_t idf_modem2_request_reset(bool hard_reset)
+{
+    if (!s_m2_started) return ESP_ERR_INVALID_STATE;
+    s_m2_reset_request.store(hard_reset ? 2 : 1, std::memory_order_relaxed);
+    return ESP_OK;
+}
+
 #else
 
 bool idf_modem2_enabled(void) { return false; }
@@ -1263,5 +1314,6 @@ void idf_modem2_end_esim_operation(void) {}
 esp_err_t idf_modem2_apply_settings(const IdfConfig&) { return ESP_ERR_NOT_SUPPORTED; }
 bool idf_modem2_sms_health_check(std::string& summary) { summary = "disabled"; return true; }
 void idf_modem2_power_off_for_restart(void) {}
+esp_err_t idf_modem2_request_reset(bool) { return ESP_ERR_NOT_SUPPORTED; }
 
 #endif

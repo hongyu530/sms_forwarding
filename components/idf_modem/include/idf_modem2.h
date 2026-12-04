@@ -27,3 +27,4 @@ void idf_modem2_end_esim_operation(void);
 esp_err_t idf_modem2_apply_settings(const IdfConfig& cfg);
 bool idf_modem2_sms_health_check(std::string& summary);
 void idf_modem2_power_off_for_restart(void);
+esp_err_t idf_modem2_request_reset(bool hard_reset);

@@ -83,16 +83,27 @@
             <p class="form-hint">恢复出厂将清空包括 WiFi 凭据在内的全部已保存配置并重启（重启后将开启配网热点，除非固件内置了默认 WiFi）</p>
             <div class="result-box" id="sysResult" role="status" aria-live="polite"></div>
             <div class="settings-tool-group">
+              <span class="form-label">4G 模组 (SIM1 · 主号)</span>
+              <div class="btn-row"><button type="button" class="btn btn-secondary" onclick="modemAction(1,'restart')">SIM1 软重启</button><button type="button" class="btn btn-secondary" onclick="modemAction(1,'hardreset')">SIM1 硬重启</button></div>
+              <div class="result-box" id="modemRstResult1" role="status" aria-live="polite"></div>
+            </div>
+            <div class="settings-tool-group">
+              <span class="form-label">飞行模式 (SIM1 · 主号)</span>
+              <div class="btn-row"><button type="button" class="btn btn-secondary" id="flightBtn1" onclick="toggleFlightMode(1)">切换飞行模式</button><button type="button" class="btn btn-secondary" onclick="queryFlightMode(1)">查询状态</button></div>
+              <p class="form-hint">开启后关闭射频，无法收发短信；模组或设备重启后会恢复全功能射频。</p>
+              <div class="result-box" id="flightResult1" role="status" aria-live="polite"></div>
+            </div>
+            <div class="settings-tool-group">
               <span class="form-label">4G 模组 (SIM2 · 副号)</span>
-              <div class="btn-row"><button type="button" class="btn btn-secondary" onclick="modemAction('restart')">SIM2 软重启</button><button type="button" class="btn btn-secondary" onclick="modemAction('hardreset')">SIM2 硬重启</button></div>
-              <div class="result-box" id="modemRstResult" role="status" aria-live="polite"></div>
-              <details class="task-help"><summary>软重启与硬重启的区别</summary><p class="form-hint">软重启发送 AT+CFUN=1,1，约 15 秒，模组不断电并重新注册；硬重启通过 EN 引脚断电再上电，约 10 秒，适用于模组卡死。两者都不重启 ESP32 主控。</p></details>
+              <div class="btn-row"><button type="button" class="btn btn-secondary" onclick="modemAction(2,'restart')">SIM2 软重启</button><button type="button" class="btn btn-secondary" onclick="modemAction(2,'hardreset')">SIM2 硬重启</button></div>
+              <div class="result-box" id="modemRstResult2" role="status" aria-live="polite"></div>
+              <details class="task-help"><summary>软重启与硬重启的区别</summary><p class="form-hint">软重启发送 AT+CFUN=1,1；硬重启在模组仍响应 AT 时同样执行 AT+CFUN=1,1，仅在 AT 无响应（卡死/关机态）时通过 PWR_ON/OFF 按键脚发 2.5 秒脉冲拉起（不切断常供电源 VBAT）。两者均不重启 ESP32 主控，提交后需等待约 15 秒重新注网。</p></details>
             </div>
             <div class="settings-tool-group">
               <span class="form-label">飞行模式 (SIM2 · 副号)</span>
-              <div class="btn-row"><button type="button" class="btn btn-secondary" id="flightBtn" onclick="toggleFlightMode()">切换飞行模式</button><button type="button" class="btn btn-secondary" onclick="queryFlightMode()">查询状态</button></div>
-              <p class="form-hint">开启后关闭模组射频，无法收发短信。</p>
-              <div class="result-box" id="flightResult" role="status" aria-live="polite"></div>
+              <div class="btn-row"><button type="button" class="btn btn-secondary" id="flightBtn2" onclick="toggleFlightMode(2)">切换飞行模式</button><button type="button" class="btn btn-secondary" onclick="queryFlightMode(2)">查询状态</button></div>
+              <p class="form-hint">开启后关闭射频，无法收发短信；模组或设备重启后会恢复全功能射频。</p>
+              <div class="result-box" id="flightResult2" role="status" aria-live="polite"></div>
             </div>
           </div>
         </div>

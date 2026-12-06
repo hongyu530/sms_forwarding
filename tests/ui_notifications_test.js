@@ -17,7 +17,7 @@ function element() {
   };
   return el;
 }
-for (const id of ['pingUrl', 'pingBtn', 'pingResult', 'ussdCode', 'ussdResult', 'ntpBtn', 'ntpResult', 'otaFile', 'smsPhone', 'smsContent', 'smsSendResult']) elements[id] = element();
+for (const id of ['pingUrl', 'pingBtn', 'pingResult', 'ussdCode', 'ussdResult', 'ntpBtn', 'ntpResult', 'otaFile', 'smsPhone', 'smsContent', 'smsSendResult', 'emailTestBtn', 'emailTestResult']) elements[id] = element();
 elements.pingUrl.value = 'https://example.com/payload';
 elements.ussdCode.value = '*122#';
 elements.otaFile.files = [];
@@ -68,5 +68,30 @@ function toast() {return elements.saveToast;}
   toast().children[2].onclick();
   assert.equal(toast().classList.contains('show'), false);
   assert.equal(timers.size, 0);
+
+  // 测试邮件：排队 -> 繁忙继续轮询 -> 完成，以及切页后旧请求不重启轮询
+  context.currentPanel = 'push';
+  response = url => url.includes('action=status')
+    ? {queued: false, running: true, done: false, success: false, message: '状态查询繁忙，稍后重试'}
+    : {success: true, queued: true, message: '测试邮件已排队'};
+  context.testEmail(elements.emailTestBtn);
+  assert.equal(elements.emailTestBtn.disabled, true);
+  await settle(); await settle();
+  assert.equal(timers.size, 1, '状态繁忙返回 running=true 时应继续轮询');
+  response = () => ({queued: false, running: false, done: true, success: true, message: '测试邮件已发送'});
+  [...timers.values()][0].fn();
+  await settle();
+  assert.equal(elements.emailTestBtn.disabled, false);
+  assert(toast().classList.contains('ok'));
+  assert.equal(toast()._message.textContent, '测试邮件已发送');
+  let staleReject;
+  context.fetch = () => new Promise((_, rej) => { staleReject = rej; });
+  context.pollTestEmail();
+  context.cleanupPanelRuntime();
+  context.currentPanel = 'overview';
+  staleReject(new Error('late'));
+  await settle();
+  assert(toast().classList.contains('ok'), '切页后旧请求失败不应覆盖新面板提示');
+
   console.log('global UI notification regressions passed');
 })().catch(error => {console.error(error); process.exit(1);});

@@ -2427,6 +2427,33 @@ static esp_err_t handle_test_push(httpd_req_t* req)
     return httpd_resp_send(req, body.c_str(), body.size());
 }
 
+static esp_err_t handle_test_email(httpd_req_t* req)
+{
+    if (!check_auth(req)) return ESP_OK;
+    if (!ensure_get_or_post(req)) return ESP_OK;
+    std::string action;
+    get_query_param(req, "action", action);
+    set_json_no_cache(req);
+    if (action == "status") {
+        std::string body = idf_push_email_test_status_json();
+        return httpd_resp_send(req, body.c_str(), body.size());
+    }
+    if (req->method != HTTP_POST) {
+        return httpd_resp_sendstr(req, "{\"success\":false,\"queued\":false,\"running\":false,\"message\":\"测试邮件需使用 POST\"}");
+    }
+
+    std::string msg;
+    bool ok = idf_push_enqueue_email_test(msg);
+    std::string body = "{\"success\":";
+    body += ok ? "true" : "false";
+    body += ",\"queued\":";
+    body += ok ? "true" : "false";
+    body += ",";
+    json_prop(body, "message", msg);
+    body += "}";
+    return httpd_resp_send(req, body.c_str(), body.size());
+}
+
 static esp_err_t handle_test_rule(httpd_req_t* req)
 {
     if (!check_auth(req)) return ESP_OK;
@@ -4361,6 +4388,7 @@ esp_err_t idf_web_start(void)
     IDF_WEB_TRY_REGISTER("/at", register_handler(s_server, "/at", HTTP_ANY, handle_at));
     IDF_WEB_TRY_REGISTER("/ping", register_handler(s_server, "/ping", HTTP_ANY, handle_ping));
     IDF_WEB_TRY_REGISTER("/testpush", register_handler(s_server, "/testpush", HTTP_ANY, handle_test_push));
+    IDF_WEB_TRY_REGISTER("/testemail", register_handler(s_server, "/testemail", HTTP_ANY, handle_test_email));
     IDF_WEB_TRY_REGISTER("/testrule", register_handler(s_server, "/testrule", HTTP_POST, handle_test_rule));
     IDF_WEB_TRY_REGISTER("/ussd", register_handler(s_server, "/ussd", HTTP_ANY, handle_ussd));
     IDF_WEB_TRY_REGISTER("/flight", register_handler(s_server, "/flight", HTTP_ANY, handle_flight));

@@ -31,3 +31,5 @@ IdfForwardRuleDecision idf_push_eval_forward_rules(const std::string& rules,
 
 bool idf_push_enqueue_test(uint8_t channel, std::string& message);
 std::string idf_push_test_status_json(uint8_t channel);
+bool idf_push_enqueue_email_test(std::string& message);
+std::string idf_push_email_test_status_json(void);

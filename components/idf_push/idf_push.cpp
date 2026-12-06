@@ -134,6 +134,7 @@ static std::array<PushJob, PUSH_QUEUE_MAX> s_push_jobs;
 static std::array<ForwardJob, FWD_QUEUE_MAX> s_forward_jobs;
 static std::array<EmailJob, EMAIL_QUEUE_MAX> s_email_jobs;
 static std::array<TestJob, IDF_MAX_PUSH_CHANNELS> s_test_jobs;
+static TestJob s_email_test_job;
 static std::array<ForwardCompletion, PUSH_QUEUE_MAX + EMAIL_QUEUE_MAX> s_forward_completions;
 static bool s_started = false;
 static uint32_t s_next_completion_id = 0;
@@ -169,6 +170,7 @@ static void cleanup_start_resources()
     s_forward_jobs = {};
     s_email_jobs = {};
     s_test_jobs = {};
+    s_email_test_job = {};
     s_forward_completions = {};
     s_next_completion_id = 0;
     memset(s_channel_fails, 0, sizeof(s_channel_fails));
@@ -570,7 +572,7 @@ static bool bark_reserved_param(const std::string& key)
 
 static std::string apply_push_placeholders(const std::string& value, const std::string& sender,
                                            const std::string& text, const std::string& timestamp,
-                                           const std::string& receiver)
+                                           const std::string& receiver, const std::string& otp = std::string())
 {
     // 单次扫描替换，避免发送者/内容里出现的 {message} 等字面量被二次展开
     std::string out;
@@ -588,6 +590,7 @@ static std::string apply_push_placeholders(const std::string& value, const std::
         else if (value.compare(brace, 11, "{timestamp}") == 0) { out += timestamp; pos = brace + 11; }
         else if (value.compare(brace, 10, "{receiver}") == 0) { out += receiver; pos = brace + 10; }
         else if (value.compare(brace, 14, "{local_number}") == 0) { out += receiver; pos = brace + 14; }
+        else if (value.compare(brace, 5, "{otp}") == 0) { out += otp; pos = brace + 5; }
         else { out += '{'; pos = brace + 1; }
     }
     return out;
@@ -595,7 +598,8 @@ static std::string apply_push_placeholders(const std::string& value, const std::
 
 static void append_bark_params(std::string& json, const std::string& params,
                                const std::string& sender, const std::string& text,
-                               const std::string& timestamp, const std::string& receiver)
+                               const std::string& timestamp, const std::string& receiver,
+                               const std::string& otp = std::string())
 {
     std::string spec = idf_util_trim_copy(params);
     if (!spec.empty() && spec[0] == '?') spec.erase(0, 1);
@@ -618,7 +622,7 @@ static void append_bark_params(std::string& json, const std::string& params,
         }
 
         std::string value = eq == std::string::npos ? "1" : url_decode_component(item.substr(eq + 1));
-        value = apply_push_placeholders(idf_util_trim_copy(value), sender, text, timestamp, receiver);
+        value = apply_push_placeholders(idf_util_trim_copy(value), sender, text, timestamp, receiver, otp);
         json += ",";
         json += "\"";
         idf_util_json_escape_append(json, key);
@@ -1326,19 +1330,38 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
     std::string text = text_raw ? text_raw : "";
     std::string timestamp = timestamp_raw ? timestamp_raw : "";
     std::string receiver = notify ? std::string() : local_phone_number_for_sender(raw_sender);
+    bool is_call = !notify && ((pure_sender.rfind("来电:", 0) == 0) || (text.rfind("来电：", 0) == 0));
+    std::string hdr_sender = (is_call && pure_sender.rfind("来电:", 0) == 0)
+                                 ? pure_sender.substr(strlen("来电:"))
+                                 : pure_sender;
+    std::string otp = (notify || is_call) ? std::string() : extract_otp_code(text);
     std::string sender_json = json_escape(sender);
     std::string text_json = json_escape(text);
     std::string ts_json = json_escape(timestamp);
     std::string receiver_json = json_escape(receiver);
-    std::string receiver_line_json = receiver.empty() ? std::string() : ("\\n本机号码: " + receiver_json);
-    std::string receiver_block_json = receiver.empty() ? std::string() : ("\\n\\n本机号码: " + receiver_json);
-    std::string receiver_html_json = receiver.empty() ? std::string() : ("<br><b>本机号码:</b> " + json_escape(html_escape(receiver)));
-    std::string time_line_json = "\\n时间: " + ts_json;
-    std::string time_block_json = "\\n\\n时间: " + ts_json;
-    std::string time_html_json = "<br><b>时间:</b> " + ts_json;
-    // 自定义提醒(notify)：sender 里放的是任务名，直接当标题用，不再套"短信来自/发送者/内容"这些短信味道的模板
-    std::string title = notify ? sender : ("短信来自: " + sender);
+    std::string otp_json = json_escape(otp);
+
+    // 人类可读通道统一精简标题（带卡槽、发件人、验证码或来电标识），锁屏/列表一眼可见重点
+    std::string title;
+    if (notify) {
+        title = sender;
+    } else if (is_call) {
+        title = "📞 ";
+        title += slot_label.empty() ? "来电" : (slot_label + " 来电");
+        title += " · " + hdr_sender;
+    } else {
+        title = "📩 ";
+        title += slot_label.empty() ? "短信" : slot_label;
+        title += " · " + hdr_sender;
+        if (!otp.empty()) title += "（验证码 " + otp + "）";
+    }
     std::string title_json = json_escape(title);
+    std::string meta_plain;
+    if (!receiver.empty()) meta_plain += "📱 接收: " + receiver + " · ";
+    meta_plain += "🕒 " + timestamp;
+    std::string meta_line_json = "\\n" + json_escape(meta_plain);
+    std::string otp_line_json = otp.empty() ? std::string() : ("\\n🔑 验证码：" + otp_json);
+    std::string receiver_html_small = receiver.empty() ? std::string() : ("📱 接收：" + json_escape(html_escape(receiver)) + " · ");
     std::string url;
     std::string body;
     const char* content_type = "application/json";
@@ -1361,9 +1384,8 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
             }
             json_prop(body, "title", title);
             body += ",";
-            json_prop(body, "body", text + (receiver.empty() ? std::string() : ("\n\n本机号码: " + receiver)) +
-                                   "\n\n时间: " + timestamp);
-            append_bark_params(body, channel.key2, sender, text, timestamp, receiver);
+            json_prop(body, "body", text + "\n" + meta_plain);
+            append_bark_params(body, channel.key2, sender, text, timestamp, receiver, otp);
             body += "}";
             break;
         }
@@ -1384,9 +1406,9 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
             }
             body = notify
                 ? ("{\"msgtype\":\"text\",\"text\":{\"content\":\"" + title_json + "\\n" +
-                   text_json + time_line_json + "\"}}")
-                : ("{\"msgtype\":\"text\",\"text\":{\"content\":\"短信通知\\n发送者: " +
-                   sender_json + receiver_line_json + "\\n内容: " + text_json + time_line_json + "\"}}");
+                   text_json + "\\n🕒 " + ts_json + "\"}}")
+                : ("{\"msgtype\":\"text\",\"text\":{\"content\":\"" + title_json + otp_line_json +
+                   "\\n内容：" + text_json + meta_line_json + "\"}}");
             break;
         }
         case PUSH_TYPE_PUSHPLUS: {
@@ -1394,10 +1416,10 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
             std::string push_channel = channel.key2.empty() ? "wechat" : channel.key2;
             if (push_channel != "wechat" && push_channel != "extension" && push_channel != "app") push_channel = "wechat";
             std::string text_html = json_escape(html_escape(text));
-            std::string sender_html = json_escape(html_escape(sender));
+            std::string otp_html = otp.empty() ? std::string() : ("<div><b>🔑 验证码：</b><code>" + otp_json + "</code></div>");
             std::string pp_content = notify
-                ? (text_html + time_html_json)
-                : ("<b>发送者:</b> " + sender_html + receiver_html_json + time_html_json + "<br><b>内容:</b><br>" + text_html);
+                ? (text_html + "<br><small>🕒 " + ts_json + "</small>")
+                : (otp_html + "<div>" + text_html + "</div><br><small>" + receiver_html_small + "🕒 " + ts_json + "</small>");
             body = "{\"token\":\"" + json_escape(channel.key1) + "\",\"title\":\"" + title_json +
                    "\",\"content\":\"" + pp_content + "\",\"channel\":\"" + push_channel + "\"}";
             break;
@@ -1418,16 +1440,17 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
             url = base.find(".send") != std::string::npos ? base : (base + "/" + send_key + ".send");
             content_type = "application/x-www-form-urlencoded";
             std::string sc_desp = notify
-                ? ("**时间:** " + timestamp + "\n\n" + text)
-                : ("**发送者:** " + sender +
-                   (receiver.empty() ? std::string() : ("\n\n**本机号码:** " + receiver)) +
-                   "\n\n**时间:** " + timestamp + "\n\n**内容:**\n\n" + text);
+                ? (text + "\n\n**🕒 时间:** " + timestamp)
+                : ((otp.empty() ? std::string() : ("**🔑 验证码:** `" + otp + "`\n\n")) +
+                   "> " + text + "\n\n" +
+                   (receiver.empty() ? std::string() : ("**📱 接收:** " + receiver + " · ")) +
+                   "**🕒 时间:** " + timestamp);
             body = "title=" + url_encode(title) + "&desp=" + url_encode(sc_desp);
             break;
         }
         case PUSH_TYPE_CUSTOM:
             url = channel.url;
-            body = apply_push_placeholders(channel.customBody, sender_json, text_json, ts_json, receiver_json);
+            body = apply_push_placeholders(channel.customBody, sender_json, text_json, ts_json, receiver_json, otp_json);
             break;
         case PUSH_TYPE_FEISHU:
             url = channel.url;
@@ -1440,16 +1463,16 @@ static bool send_to_channel(const IdfPushChannel& channel, const char* sender_ra
             }
             body += notify
                 ? ("\"msg_type\":\"text\",\"content\":{\"text\":\"" + title_json + "\\n" +
-                   text_json + time_line_json + "\"}}")
-                : ("\"msg_type\":\"text\",\"content\":{\"text\":\"短信通知\\n发送者: " +
-                   sender_json + receiver_line_json + "\\n内容: " + text_json + time_line_json + "\"}}");
+                   text_json + "\\n🕒 " + ts_json + "\"}}")
+                : ("\"msg_type\":\"text\",\"content\":{\"text\":\"" + title_json + otp_line_json +
+                   "\\n内容：" + text_json + meta_line_json + "\"}}");
             break;
         case PUSH_TYPE_GOTIFY:
             url = channel.url;
             if (!url.empty() && url.back() != '/') url += "/";
             url += "message?token=" + url_encode(channel.key1);
             body = "{\"title\":\"" + title_json + "\",\"message\":\"" + text_json +
-                   receiver_block_json + time_block_json + "\",\"priority\":5}";
+                   otp_line_json + meta_line_json + "\",\"priority\":5}";
             break;
         case PUSH_TYPE_TELEGRAM: {
             std::string base = channel.url.empty() ? "https://api.telegram.org" : channel.url;
@@ -1755,23 +1778,23 @@ static bool process_forward_one()
                 }
             }
             if (will_queue_email) {
-                // 主题只放正文前若干字符(全文在正文里)，避免超长 Subject 被严格 MTA 拒收
-                std::string subject = "短信";
-                subject += job.sender;
-                subject += ",";
-                subject += utf8_truncate(job.text, 48);
-                std::string body = "来自：";
-                body += job.sender;
-                if (!receiver.empty()) {
-                    body += "，本机号码：";
-                    body += receiver;
+                std::string mail_slot;
+                std::string mail_pure;
+                std::string mail_sender = normalize_slot_sender(job.sender, mail_slot, mail_pure);
+                bool mail_call = (mail_pure.rfind("来电:", 0) == 0) || (job.text.rfind("来电：", 0) == 0);
+                std::string mail_otp = mail_call ? std::string() : extract_otp_code(job.text);
+                // 主题优先带出验证码；无验证码时截取正文前若干字符(全文在正文里)，避免超长 Subject 被严格 MTA 拒收
+                std::string subject = mail_sender;
+                if (!mail_otp.empty()) {
+                    subject += " · 验证码 " + mail_otp;
+                } else {
+                    subject += ": " + utf8_truncate(job.text, 48);
                 }
-                if (!job.timestamp.empty()) {
-                    body += "，时间：";
-                    body += job.timestamp;
-                }
-                body += "，内容：";
-                body += job.text;
+                std::string body = "来源：" + mail_sender + "\n";
+                if (!mail_otp.empty()) body += "验证码：" + mail_otp + "\n";
+                if (!receiver.empty()) body += "接收：" + receiver + "\n";
+                if (!job.timestamp.empty()) body += "时间：" + job.timestamp + "\n";
+                body += "\n内容：\n" + job.text;
                 email_queued = enqueue_email_job_locked(subject, body, 0, 0, job.inboxId, completion_id);
             }
         }
@@ -1997,8 +2020,55 @@ static bool process_email_one()
     return true;
 }
 
+static bool process_email_test_one()
+{
+    bool run = false;
+    if (!s_mutex || xSemaphoreTake(s_mutex, pdMS_TO_TICKS(100)) != pdTRUE) return false;
+    if (s_email_test_job.pending) {
+        s_email_test_job.pending = false;
+        s_email_test_job.running = true;
+        s_email_test_job.done = false;
+        s_email_test_job.success = false;
+        s_email_test_job.message = "测试邮件发送中";
+        run = true;
+    }
+    xSemaphoreGive(s_mutex);
+    if (!run) return false;
+
+    const IdfEmailSettingsView cfg = idf_config_get_email_settings_view();
+    bool ok = false;
+    std::string result;
+    if (!idf_wifi_get_status().staConnected) {
+        result = "WiFi 已断开，测试邮件发送取消";
+    } else if (low_heap_defer()) {
+        result = "可用内存不足，请稍后重试测试邮件";
+    } else if (!cfg.emailConfigured) {
+        result = "邮件配置不完整，请先填写并保存";
+    } else {
+        s_busy.store(true, std::memory_order_relaxed);
+        ok = send_smtp_email(cfg, "SMS Gateway 测试邮件",
+                             "这是一条来自 SMS Gateway 的测试邮件。\n\n如果您收到此邮件，说明 SMTP 邮件通知配置已正常。");
+        s_busy.store(false, std::memory_order_relaxed);
+        if (ok) {
+            result = cfg.emailEnabled ? "测试邮件已发送" : "测试邮件已发送（提示：邮件转发开关当前未启用）";
+        } else {
+            result = "测试邮件发送失败，请查看运行日志中的 SMTP 响应";
+        }
+    }
+
+    if (s_mutex && xSemaphoreTake(s_mutex, portMAX_DELAY) == pdTRUE) {
+        s_email_test_job.running = false;
+        s_email_test_job.done = true;
+        s_email_test_job.success = ok;
+        s_email_test_job.message = result;
+        xSemaphoreGive(s_mutex);
+    }
+    return true;
+}
+
 static bool process_test_one()
 {
+    if (process_email_test_one()) return true;
     if (!http_transport_available()) return false;
     if (idf_wifi_get_status().staConnected && low_heap_defer()) return false;
     int picked = -1;
@@ -2033,7 +2103,7 @@ static bool process_test_one()
         result = ok ? "测试推送已发送" : (fail_reason.empty() ? "测试推送失败，请查看日志" : ("测试推送失败：" + fail_reason));
     }
 
-    if (s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+    if (s_mutex && xSemaphoreTake(s_mutex, portMAX_DELAY) == pdTRUE) {
         TestJob& job = s_test_jobs[picked];
         job.running = false;
         job.done = true;
@@ -2271,10 +2341,70 @@ std::string idf_push_test_status_json(uint8_t channel)
         return "{\"queued\":false,\"running\":false,\"done\":true,\"success\":false,\"message\":\"推送队列初始化失败\"}";
     }
     TestJob copy;
-    if (s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
-        copy = s_test_jobs[channel];
-        xSemaphoreGive(s_mutex);
+    if (!s_mutex || xSemaphoreTake(s_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return "{\"queued\":false,\"running\":true,\"done\":false,\"success\":false,\"message\":\"状态查询繁忙，稍后重试\"}";
     }
+    copy = s_test_jobs[channel];
+    xSemaphoreGive(s_mutex);
+    std::string msg = copy.message.empty() ? "未开始测试" : copy.message;
+    std::string out = "{";
+    out += "\"queued\":"; out += copy.pending ? "true" : "false"; out += ",";
+    out += "\"running\":"; out += copy.running ? "true" : "false"; out += ",";
+    out += "\"done\":"; out += copy.done ? "true" : "false"; out += ",";
+    out += "\"success\":"; out += copy.success ? "true" : "false"; out += ",";
+    json_prop(out, "message", msg);
+    out += "}";
+    return out;
+}
+
+bool idf_push_enqueue_email_test(std::string& message)
+{
+    if (!idf_wifi_get_status().staConnected) {
+        message = "WiFi 未连接，SMTP 测试邮件需通过 WiFi 发送";
+        return false;
+    }
+    if (!ensure_init()) {
+        message = "邮件队列初始化失败";
+        return false;
+    }
+    const IdfEmailSettingsView cfg = idf_config_get_email_settings_view();
+    if (!s_mutex || xSemaphoreTake(s_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        message = "邮件队列忙";
+        return false;
+    }
+    bool busy = s_email_test_job.pending || s_email_test_job.running;
+    if (cfg.emailConfigured && !busy) {
+        s_email_test_job.pending = true;
+        s_email_test_job.running = false;
+        s_email_test_job.done = false;
+        s_email_test_job.success = false;
+        s_email_test_job.message = "测试邮件已排队，请稍候";
+        message = s_email_test_job.message;
+    }
+    xSemaphoreGive(s_mutex);
+    if (!cfg.emailConfigured) {
+        message = "邮件配置不完整，请先填写并保存 SMTP 设置";
+        return false;
+    }
+    if (busy) {
+        message = "测试邮件已在后台发送中";
+        return true;
+    }
+    wake_worker();
+    return true;
+}
+
+std::string idf_push_email_test_status_json(void)
+{
+    if (!ensure_init()) {
+        return "{\"queued\":false,\"running\":false,\"done\":true,\"success\":false,\"message\":\"邮件队列初始化失败\"}";
+    }
+    TestJob copy;
+    if (!s_mutex || xSemaphoreTake(s_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return "{\"queued\":false,\"running\":true,\"done\":false,\"success\":false,\"message\":\"状态查询繁忙，稍后重试\"}";
+    }
+    copy = s_email_test_job;
+    xSemaphoreGive(s_mutex);
     std::string msg = copy.message.empty() ? "未开始测试" : copy.message;
     std::string out = "{";
     out += "\"queued\":"; out += copy.pending ? "true" : "false"; out += ",";

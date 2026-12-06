@@ -12,6 +12,7 @@
 #include <time.h>
 
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "idf_log.h"
@@ -206,8 +207,20 @@ static constexpr bool wifi_tx_power_valid(uint8_t power)
 static_assert(wifi_tx_power_valid(34) && wifi_tx_power_valid(80) && !wifi_tx_power_valid(40),
               "WiFi 功率档位必须与 ESP-IDF 映射表一致");
 
+// 每台设备默认 mDNS 主机名：取 SoftAP MAC 后 4 位生成 "sms-xxxx"，与配网热点 "SMS-Forwarder-XXXX" 对应
+static std::string default_mdns_host()
+{
+    uint8_t mac[6] = {};
+    if (esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP) == ESP_OK) {
+        char buf[16];
+        snprintf(buf, sizeof(buf), "sms-%02x%02x", mac[4], mac[5]);
+        return std::string(buf);
+    }
+    return "sms";
+}
+
 // mDNS 主机名规范化：只保留 DNS 标签合法字符(小写字母/数字/连字符)，大写转小写；
-// 容忍用户误填 http:// 前缀或 .local 后缀，自动剥离；结果为空回退默认 "sms"
+// 容忍用户误填 http:// 前缀或 .local 后缀，自动剥离；结果为空回退本机默认 "sms-xxxx"
 static void sanitize_mdns_host(std::string& host)
 {
     std::string src = idf_util_trim_copy(host);
@@ -224,7 +237,7 @@ static void sanitize_mdns_host(std::string& host)
     }
     while (!out.empty() && out.front() == '-') out.erase(out.begin());
     while (!out.empty() && out.back() == '-') out.pop_back();
-    host = out.empty() ? "sms" : out;
+    host = out.empty() ? default_mdns_host() : out;
 }
 
 static void normalize_config(IdfConfig& c)
@@ -602,7 +615,7 @@ esp_err_t idf_config_load(void)
 
         next.tzOffsetMin = read_i32(nvs, "tzMin", 480);
         next.ntpServer = read_str(nvs, "ntpSrv", "ntp.aliyun.com", 128);
-        next.mdnsHost = read_str(nvs, "mdnsHost", "sms", 32);
+        next.mdnsHost = read_str(nvs, "mdnsHost", default_mdns_host().c_str(), 32);
         next.rebootEnabled = read_bool(nvs, "rbEn", false);
         next.rebootHour = read_i32(nvs, "rbHour", 4);
         next.hbEnabled = read_bool(nvs, "hbEn", false);
@@ -1034,7 +1047,9 @@ esp_err_t idf_config_factory_reset(void)
     nvs_handle_t nvs = 0;
     err = nvs_open("sms_config", NVS_READWRITE, &nvs);
     if (err == ESP_ERR_NVS_NOT_FOUND) {
-        err = replace_config(IdfConfig());
+        IdfConfig def;
+        normalize_config(def);
+        err = replace_config(def);
         xSemaphoreGive(s_persist_mutex);
         return err;
     }
@@ -1046,7 +1061,9 @@ esp_err_t idf_config_factory_reset(void)
     if (err == ESP_OK) err = nvs_commit(nvs);
     nvs_close(nvs);
     if (err == ESP_OK) {
-        esp_err_t set_err = replace_config(IdfConfig());
+        IdfConfig def;
+        normalize_config(def);
+        esp_err_t set_err = replace_config(def);
         if (set_err != ESP_OK) {
             err = set_err;
         } else {

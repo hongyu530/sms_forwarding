@@ -99,7 +99,7 @@ struct IdfConfig {
 
     int tzOffsetMin = 480;
     std::string ntpServer = "ntp.aliyun.com";
-    std::string mdnsHost = "sms";  // mDNS 主机名(<host>.local)，多设备部署可改名避免互相顶替
+    std::string mdnsHost;         // mDNS 主机名(<host>.local)，空值按 MAC 后四位生成 sms-xxxx
     bool rebootEnabled = false;
     int rebootHour = 4;
     bool hbEnabled = false;

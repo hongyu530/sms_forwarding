@@ -65,8 +65,8 @@ button.reveal{position:absolute;right:1px;top:1px;min-height:42px;width:60px;mar
 <p class="hint">开放网络可留空。</p>
 </div>
 <div class="field"><label for="mdnsHost">设备名称（mDNS）</label>
-<div class="hostname"><input id="mdnsHost" type="text" value="sms" placeholder="sms" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="mdnsPreview mdnsHint"><span aria-hidden="true">.local</span></div>
-<p class="hint" id="mdnsPreview">访问地址：http://sms.local</p>
+<div class="hostname"><input id="mdnsHost" type="text" value="" placeholder="留空自动生成 (sms-xxxx)" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="mdnsPreview mdnsHint"><span aria-hidden="true">.local</span></div>
+<p class="hint" id="mdnsPreview">访问地址：自动生成 http://sms-xxxx.local</p>
 <p class="hint" id="mdnsHint">字母、数字或连字符，最多 32 字符。</p></div>
 <button id="saveBtn" type="submit">保存并连接</button>
 </form>
@@ -93,8 +93,8 @@ a.forEach(function(w){var e=document.createElement('option');e.value=w.ssid;e.te
 }
 $('sel').onchange=function(){if(this.value){$('ssid').value=this.value;$('pass').focus()}};
 var poll=null,timer=null;
-var mdnsEdited=false,savedMdnsHost='sms';
-function updateMdnsPreview(){var host=$('mdnsHost').value.trim().toLowerCase()||'sms';$('mdnsPreview').textContent='访问地址：http://'+host+'.local'}
+var mdnsEdited=false,savedMdnsHost='';
+function updateMdnsPreview(){var host=$('mdnsHost').value.trim().toLowerCase();$('mdnsPreview').textContent=host?('访问地址：http://'+host+'.local'):'访问地址：自动生成 http://sms-xxxx.local'}
 $('mdnsHost').oninput=function(){mdnsEdited=true;updateMdnsPreview()};
 // 回填已有名称，迟到的请求不得覆盖用户正在编辑或已提交的名称。
 fetch('/apstatus?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){if(!mdnsEdited&&!$('saveBtn').disabled&&d.mdnsHost){$('mdnsHost').value=d.mdnsHost;savedMdnsHost=d.mdnsHost;updateMdnsPreview()}}).catch(function(){});
@@ -102,8 +102,8 @@ function save(){
 if($('saveBtn').disabled)return;
 var ssid=$('ssid').value.trim();
 if(!ssid){show('err','请输入 WiFi 名称');return}
-var host=$('mdnsHost').value.trim().toLowerCase()||'sms';
-if(!/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(host)){show('err','设备名称需为 1–32 个字母、数字或连字符，首尾不能是连字符。');$('mdnsHost').focus();return}
+var host=$('mdnsHost').value.trim().toLowerCase();
+if(host&&!/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(host)){show('err','设备名称需为 1–32 个字母、数字或连字符，首尾不能是连字符。');$('mdnsHost').focus();return}
 var b=$('saveBtn');b.disabled=true;b.textContent='连接中…';
 mdnsEdited=true;
 savedMdnsHost=host;

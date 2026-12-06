@@ -12,7 +12,7 @@ function page({ host = 'existing-sms', deferInitial = false, failPoll = false, s
   for (const id of ['sel', 'ssid', 'pass', 'passToggle', 'scanBtn', 'saveBtn', 'mdnsHost', 'mdnsPreview', 'msg']) {
     elements[id] = { value: '', disabled: false, textContent: '', focus() {}, setAttribute() {}, replaceChildren() {}, appendChild() {} };
   }
-  elements.mdnsHost.value = 'sms';
+  elements.mdnsHost.value = '';
   elements.sel.hidden = true;
   const context = {
     Date, Promise, encodeURIComponent,
@@ -75,21 +75,26 @@ function page({ host = 'existing-sms', deferInitial = false, failPoll = false, s
     assert.equal(invalid.posts.length, 0);
     assert.match(invalid.elements.msg.textContent, /设备名称需/);
   }
-  const empty = page({ savedHost: 'actual-name' }); await settle();
+  const empty = page({ savedHost: 'sms-3a9f' }); await settle();
+  assert.equal(empty.elements.mdnsHost.value, 'existing-sms');
   empty.elements.ssid.value = 'WiFi'; empty.elements.mdnsHost.value = '';
+  empty.elements.mdnsHost.oninput();
+  assert.match(empty.elements.mdnsPreview.textContent, /自动生成/);
   empty.context.save(); await settle();
-  assert.equal(empty.posts[0].get('mdnsHost'), 'sms');
+  assert.equal(empty.posts[0].get('mdnsHost'), '');
   await empty.tick(1500);
-  assert.match(empty.elements.msg.textContent, /actual-name.local/);
+  assert.match(empty.elements.msg.textContent, /sms-3a9f\.local/);
 
   const edited = page({ deferInitial: true });
   edited.elements.mdnsHost.value = 'typing'; edited.elements.mdnsHost.oninput();
   edited.resolveInitial({ mdnsHost: 'old-name' }); await settle();
   assert.equal(edited.elements.mdnsHost.value, 'typing');
-  const submitted = page({ deferInitial: true });
+  const submitted = page({ deferInitial: true, savedHost: 'sms-3a9f' });
   submitted.elements.ssid.value = 'WiFi'; submitted.context.save(); await settle();
+  assert.equal(submitted.posts[0].get('mdnsHost'), '');
+  assert.equal(submitted.elements.mdnsHost.value, 'sms-3a9f');
   submitted.resolveInitial({ mdnsHost: 'old-name' }); await settle();
-  assert.equal(submitted.elements.mdnsHost.value, 'sms');
+  assert.equal(submitted.elements.mdnsHost.value, 'sms-3a9f');
 
   const offline = page({ failPoll: true }); await settle();
   offline.elements.ssid.value = 'WiFi'; offline.context.save(); await settle();

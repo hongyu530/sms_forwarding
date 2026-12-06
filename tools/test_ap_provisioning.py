@@ -22,7 +22,7 @@ config = "components/idf_config/idf_config.cpp"
 util = "components/idf_logbuf/idf_util.cpp"
 web = "components/idf_web/idf_web.cpp"
 functions = function(util, "idf_util_trim_copy") + "\n\n" + "\n\n".join(
-    function(config, name) for name in ["sanitize_mdns_host", "idf_config_save_wifi"]
+    function(config, name) for name in ["default_mdns_host", "sanitize_mdns_host", "idf_config_save_wifi"]
 )
 functions += "\n\n" + "\n\n".join(function(web, name) for name in [
     "hex_value", "url_decode", "parse_urlencoded", "find_field", "has_field", "field_text",

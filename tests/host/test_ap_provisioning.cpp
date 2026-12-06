@@ -10,7 +10,13 @@
 // 用轻量 NVS 和 HTTP 替身执行生产函数；故障注入不能改变运行中的配置。
 using esp_err_t = int;
 using nvs_handle_t = int;
-constexpr int ESP_OK = 0, ESP_FAIL = -1, ESP_ERR_INVALID_ARG = 1;
+constexpr int ESP_OK = 0, ESP_FAIL = -1, ESP_ERR_INVALID_ARG = 1, ESP_MAC_WIFI_SOFTAP = 1;
+static esp_err_t esp_read_mac(uint8_t* mac, int)
+{
+    static constexpr uint8_t kMac[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0x3A, 0x9F};
+    std::memcpy(mac, kMac, sizeof(kMac));
+    return ESP_OK;
+}
 constexpr int IDF_MAX_WIFI_NETWORKS = 5, portMAX_DELAY = 0;
 struct IdfWifiNetwork { std::string ssid, pass; };
 struct Config {
@@ -129,7 +135,7 @@ int main()
     assert(s_config.mdnsHost == "desk-hub");
     request.body = "ssid=Office&mdnsHost=";
     handle_wifi_config(&request);
-    assert(s_config.mdnsHost == "sms");
+    assert(s_config.mdnsHost == "sms-3a9f");
     std::string long_host(60, 'A');
     assert(idf_config_save_wifi("Office", "", &long_host) == ESP_OK);
     assert(s_config.mdnsHost == std::string(32, 'a'));
